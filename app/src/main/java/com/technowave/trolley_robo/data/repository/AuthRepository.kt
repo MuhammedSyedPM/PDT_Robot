@@ -71,6 +71,12 @@ class AuthRepository @Inject constructor(
 
     fun getBaseUrl() = preferenceManager.baseUrl
 
+    suspend fun saveCustomerId(customerId: String) {
+        preferenceManager.saveCustomerId(customerId)
+    }
+
+    fun getCustomerId() = preferenceManager.customerId
+
     suspend fun saveEpcFilter(filter: String) {
         preferenceManager.saveEpcFilter(filter)
     }

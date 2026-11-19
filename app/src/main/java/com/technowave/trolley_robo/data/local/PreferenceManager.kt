@@ -18,6 +18,7 @@ class PreferenceManager @Inject constructor(
 ) {
     companion object {
         val BASE_URL_KEY = stringPreferencesKey("base_url")
+        val CUSTOMER_ID_KEY = stringPreferencesKey("customer_id")
         val DEVICE_ID_KEY = stringPreferencesKey("device_id")
         val DEVICE_NAME_KEY = stringPreferencesKey("device_name")
         val SCHEDULER_ID_KEY = stringPreferencesKey("scheduler_id")
@@ -25,10 +26,15 @@ class PreferenceManager @Inject constructor(
         val IS_DARK_MODE_KEY = androidx.datastore.preferences.core.booleanPreferencesKey("is_dark_mode")
         val PRIMARY_COLOR_KEY = androidx.datastore.preferences.core.longPreferencesKey("primary_color")
         val DEFAULT_BASE_URL = "https://stockbotapi.technowavegroup.com/api/"
+        val DEFAULT_CUSTOMER_ID = "00"
     }
 
     val baseUrl: Flow<String> = context.dataStore.data.map { preferences ->
         preferences[BASE_URL_KEY] ?: DEFAULT_BASE_URL
+    }
+
+    val customerId: Flow<String> = context.dataStore.data.map { preferences ->
+        preferences[CUSTOMER_ID_KEY] ?: DEFAULT_CUSTOMER_ID
     }
 
     val isDarkMode: Flow<Boolean> = context.dataStore.data.map { preferences ->
@@ -58,6 +64,12 @@ class PreferenceManager @Inject constructor(
     suspend fun saveBaseUrl(url: String) {
         context.dataStore.edit { preferences ->
             preferences[BASE_URL_KEY] = url
+        }
+    }
+
+    suspend fun saveCustomerId(customerId: String) {
+        context.dataStore.edit { preferences ->
+            preferences[CUSTOMER_ID_KEY] = customerId
         }
     }
 

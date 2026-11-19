@@ -59,7 +59,8 @@ fun HomeScreen(
     onReportClick: (String) -> Unit = {},
     onDownloadRackClick: () -> Unit = {},
     viewModel: RfidViewModel = hiltViewModel(),
-    settingsViewModel: com.technowave.trolley_robo.presentation.settings.SettingsViewModel = hiltViewModel()
+    settingsViewModel: com.technowave.trolley_robo.presentation.settings.SettingsViewModel = hiltViewModel(),
+    loginViewModel: com.technowave.trolley_robo.ui.login.LoginViewModel = hiltViewModel()
 ) {
     val readerStatus by viewModel.readerStatus.collectAsState()
     val isConnected = readerStatus.isConnected
@@ -81,6 +82,7 @@ fun HomeScreen(
     var showPowerDialog by remember { mutableStateOf(false) }
     var showColorPickerDialog by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
+    var showConfigDialog by remember { mutableStateOf(false) }
 
     // Handle Upload Result
     LaunchedEffect(uploadResult) {
@@ -231,22 +233,11 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
                     ) {
                         IconButton(onClick = rememberDebouncedClick { 
-                            val hwType = viewModel.getCurrentHardwareType()
-                            if (hwType == "NORDIC") {
-                                if (context is android.app.Activity) {
-                                    viewModel.launchPowerSettings(context)
-                                }
-                            } else if (hwType == "IMPINJ") {
-                                showImpinjConfigDialog = true
-                            } else if (hwType == "ZEBRA FIXED") {
-                                showZebraFixedConfigDialog = true
-                            } else {
-                                showPowerDialog = true
-                            }
+                            showConfigDialog = true
                         }) {
                             Icon(
                                 imageVector = Icons.Default.Settings,
-                                contentDescription = "Power Settings",
+                                contentDescription = "System Configuration",
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -455,6 +446,14 @@ fun HomeScreen(
                         )
                         ActionCard(
                             modifier = Modifier.weight(1f),
+                            title = "CONFIG",
+                            subtitle = "System Config",
+                            icon = Icons.Default.Tune,
+                            color = MaterialTheme.colorScheme.primary,
+                            onClick = { pendingNavigation = { showConfigDialog = true } }
+                        )
+                        ActionCard(
+                            modifier = Modifier.weight(1f),
                             title = "EXIT",
                             subtitle = "Close Session",
                             icon = Icons.Default.ExitToApp,
@@ -548,13 +547,20 @@ fun HomeScreen(
                     ) {
                         ActionCard(
                             modifier = Modifier.weight(1f),
+                            title = "CONFIG",
+                            subtitle = "System Config",
+                            icon = Icons.Default.Tune,
+                            color = MaterialTheme.colorScheme.primary,
+                            onClick = { pendingNavigation = { showConfigDialog = true } }
+                        )
+                        ActionCard(
+                            modifier = Modifier.weight(1f),
                             title = "EXIT",
                             subtitle = "Close Session",
                             icon = Icons.Default.ExitToApp,
                             color = MaterialTheme.colorScheme.primary,
                             onClick = { pendingNavigation = { showExitDialog = true } }
                         )
-                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -803,6 +809,26 @@ if (showUploadResultDialog) {
                 showZebraFixedConfigDialog = false
                 viewModel.connect(ip)
             }
+        )
+    }
+
+    if (showConfigDialog) {
+        com.technowave.trolley_robo.ui.login.ConfigDialog(
+            baseUrl = loginViewModel.baseUrl.collectAsState().value,
+            onUrlChange = { loginViewModel.onBaseUrlChange(it) },
+            onSaveUrl = { loginViewModel.saveBaseUrl() },
+            devices = loginViewModel.devices.collectAsState().value,
+            selectedDeviceName = loginViewModel.selectedDeviceName.collectAsState().value,
+            onDeviceSelect = { loginViewModel.onDeviceSelect(it) },
+            onFetchDevices = { loginViewModel.fetchDevices() },
+            isLoading = loginViewModel.isLoading.collectAsState().value,
+            onDismiss = { showConfigDialog = false },
+            epcFilter = loginViewModel.epcFilter.collectAsState().value,
+            onSaveFilter = { loginViewModel.saveEpcFilter(it) },
+            hardwareType = loginViewModel.hardwareType.collectAsState().value,
+            onHardwareTypeSelect = { loginViewModel.onHardwareTypeSelect(it) },
+            settingsViewModel = settingsViewModel,
+            isLoginConfig = false
         )
     }
 

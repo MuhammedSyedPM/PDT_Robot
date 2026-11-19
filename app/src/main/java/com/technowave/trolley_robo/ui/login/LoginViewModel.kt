@@ -32,6 +32,9 @@ class LoginViewModel @Inject constructor(
     private val _baseUrl = MutableStateFlow("")
     val baseUrl: StateFlow<String> = _baseUrl.asStateFlow()
 
+    private val _customerId = MutableStateFlow("00")
+    val customerId: StateFlow<String> = _customerId.asStateFlow()
+
     private val _devices = MutableStateFlow<List<com.technowave.trolley_robo.data.model.Device>>(emptyList())
     val devices: StateFlow<List<com.technowave.trolley_robo.data.model.Device>> = _devices.asStateFlow()
 
@@ -54,6 +57,11 @@ class LoginViewModel @Inject constructor(
         viewModelScope.launch {
             repository.getBaseUrl().collectLatest {
                 _baseUrl.value = it
+            }
+        }
+        viewModelScope.launch {
+            repository.getCustomerId().collectLatest {
+                _customerId.value = it
             }
         }
         viewModelScope.launch {
@@ -91,9 +99,14 @@ class LoginViewModel @Inject constructor(
         _baseUrl.value = value
     }
 
+    fun onCustomerIdChange(value: String) {
+        _customerId.value = value
+    }
+
     fun saveBaseUrl() {
         viewModelScope.launch {
             repository.saveBaseUrl(_baseUrl.value)
+            repository.saveCustomerId(_customerId.value.ifEmpty { "00" })
         }
     }
 
@@ -127,7 +140,7 @@ class LoginViewModel @Inject constructor(
         viewModelScope.launch {
             _isLoading.value = true
             val request = LoginRequest(
-                custID = "00", // Default as per example
+                custID = _customerId.value.ifEmpty { "00" },
                 userID = _username.value,
                 password = _password.value,
                 regToken = "string",

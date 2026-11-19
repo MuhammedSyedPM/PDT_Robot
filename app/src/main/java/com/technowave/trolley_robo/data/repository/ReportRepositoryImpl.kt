@@ -17,12 +17,13 @@ class ReportRepositoryImpl @Inject constructor(
     override suspend fun getRackStatus(custId: String): Result<List<RackStatusDto>> {
         return try {
             val baseUrl = preferenceManager.baseUrl.first()
+            val resolvedCustId = preferenceManager.customerId.first().ifEmpty { custId.ifEmpty { "00" } }
             val fullUrl = if (baseUrl.endsWith("/")) {
                 "${baseUrl}StockTake/GetRacksStatus"
             } else {
                 "${baseUrl}/StockTake/GetRacksStatus"
             }
-            val response = apiService.getRackStatus(fullUrl, custId)
+            val response = apiService.getRackStatus(fullUrl, resolvedCustId)
             if (response.isSuccessful) {
                 val dtos = response.body() ?: emptyList()
                 val mapped = dtos.mapIndexed { index, item ->
@@ -45,12 +46,13 @@ class ReportRepositoryImpl @Inject constructor(
     override suspend fun getStockStatus(custId: String): Result<List<StockStatusDto>> {
         return try {
             val baseUrl = preferenceManager.baseUrl.first()
+            val resolvedCustId = preferenceManager.customerId.first().ifEmpty { custId.ifEmpty { "00" } }
             val fullUrl = if (baseUrl.endsWith("/")) {
                 "${baseUrl}StockTake/GetDepartmentVariance"
             } else {
                 "${baseUrl}/StockTake/GetDepartmentVariance"
             }
-            val response = apiService.getStockStatus(fullUrl, custId)
+            val response = apiService.getStockStatus(fullUrl, resolvedCustId)
             if (response.isSuccessful) {
                 val list = response.body() ?: emptyList()
                 list.forEachIndexed { index, item -> item.no = index + 1 }

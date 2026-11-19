@@ -57,6 +57,7 @@ fun LoginScreen(
     val isLoading by viewModel.isLoading.collectAsState()
     val loginResult by viewModel.loginResult.collectAsState()
     val baseUrl by viewModel.baseUrl.collectAsState()
+    val customerId by viewModel.customerId.collectAsState()
 
     var showConfigDialog by remember { mutableStateFlow(false) }
     var passwordVisible by remember { mutableStateFlow(false) }
@@ -218,6 +219,8 @@ fun LoginScreen(
         ConfigDialog(
             baseUrl = baseUrl,
             onUrlChange = { viewModel.onBaseUrlChange(it) },
+            customerId = customerId,
+            onCustomerIdChange = { viewModel.onCustomerIdChange(it) },
             onSaveUrl = {
                 viewModel.saveBaseUrl()
             },
@@ -231,7 +234,8 @@ fun LoginScreen(
             onSaveFilter = { viewModel.saveEpcFilter(it) },
             hardwareType = viewModel.hardwareType.collectAsState().value,
             onHardwareTypeSelect = { viewModel.onHardwareTypeSelect(it) },
-            settingsViewModel = settingsViewModel
+            settingsViewModel = settingsViewModel,
+            isLoginConfig = true
         )
     }
 }
@@ -252,7 +256,10 @@ fun ConfigDialog(
     onSaveFilter: (String) -> Unit,
     hardwareType: String,
     onHardwareTypeSelect: (String) -> Unit,
-    settingsViewModel: com.technowave.trolley_robo.presentation.settings.SettingsViewModel
+    settingsViewModel: com.technowave.trolley_robo.presentation.settings.SettingsViewModel,
+    isLoginConfig: Boolean = false,
+    customerId: String = "00",
+    onCustomerIdChange: (String) -> Unit = {}
 ) {
     var configMode by remember { mutableStateOf("MENU") } // MENU, URL, DEVICE, FILTER, HARDWARE, THEME
     var currentFilterText by remember { mutableStateOf(epcFilter) }
@@ -301,50 +308,65 @@ fun ConfigDialog(
                 when (configMode) {
                     "MENU" -> {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ConfigMenuButton(
-                                title = "Base URL Settings",
-                                icon = Icons.Default.Language,
-                                onClick = { configMode = "URL" }
-                            )
-                            ConfigMenuButton(
-                                title = "Device Settings",
-                                icon = Icons.Default.PrecisionManufacturing,
-                                onClick = { 
-                                    configMode = "DEVICE"
-                                    onFetchDevices()
-                                }
-                            )
-                            ConfigMenuButton(
-                                title = "EPC Filter Settings",
-                                icon = Icons.Default.FilterList,
-                                onClick = { configMode = "FILTER" }
-                            )
-                            ConfigMenuButton(
-                                title = "Hardware Provider",
-                                icon = Icons.Default.DeveloperBoard,
-                                onClick = { configMode = "HARDWARE" }
-                            )
-                            ConfigMenuButton(
-                                title = "Theme Settings",
-                                icon = Icons.Default.Palette,
-                                onClick = { configMode = "THEME" }
-                            )
-                            ConfigMenuButton(
-                                title = "Export Data as CSV",
-                                icon = Icons.Default.FileDownload,
-                                onClick = { showCsvExport = true }
-                            )
+                            if (isLoginConfig) {
+                                ConfigMenuButton(
+                                    title = "Base URL Settings",
+                                    icon = Icons.Default.Language,
+                                    onClick = { configMode = "URL" }
+                                )
+                            } else {
+                                ConfigMenuButton(
+                                    title = "Device Settings",
+                                    icon = Icons.Default.PrecisionManufacturing,
+                                    onClick = { 
+                                        configMode = "DEVICE"
+                                        onFetchDevices()
+                                    }
+                                )
+                                ConfigMenuButton(
+                                    title = "EPC Filter Settings",
+                                    icon = Icons.Default.FilterList,
+                                    onClick = { configMode = "FILTER" }
+                                )
+                                ConfigMenuButton(
+                                    title = "Hardware Provider",
+                                    icon = Icons.Default.DeveloperBoard,
+                                    onClick = { configMode = "HARDWARE" }
+                                )
+                                ConfigMenuButton(
+                                    title = "Theme Settings",
+                                    icon = Icons.Default.Palette,
+                                    onClick = { configMode = "THEME" }
+                                )
+                                ConfigMenuButton(
+                                    title = "Export Data as CSV",
+                                    icon = Icons.Default.FileDownload,
+                                    onClick = { showCsvExport = true }
+                                )
+                            }
                         }
                     }
                     "URL" -> {
-                        OutlinedTextField(
-                            value = baseUrl,
-                            onValueChange = onUrlChange,
-                            label = { Text("API Base URL") },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            leadingIcon = { Icon(Icons.Default.Link, contentDescription = null) }
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            OutlinedTextField(
+                                value = baseUrl,
+                                onValueChange = onUrlChange,
+                                label = { Text("API Base URL") },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                leadingIcon = { Icon(Icons.Default.Link, contentDescription = null) },
+                                singleLine = true
+                            )
+                            OutlinedTextField(
+                                value = customerId,
+                                onValueChange = onCustomerIdChange,
+                                label = { Text("Customer ID") },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null) },
+                                singleLine = true
+                            )
+                        }
                     }
                     "DEVICE" -> {
                         if (isLoading) {

@@ -27,6 +27,7 @@ class SyncRepository @Inject constructor(
             }
 
             val baseUrl = preferenceManager.baseUrl.first()
+            val customerId = preferenceManager.customerId.first().ifEmpty { "00" }
             val deviceId = preferenceManager.deviceId.first().ifEmpty { "1" }
             
             val fullUrl = if (baseUrl.endsWith("/")) {
@@ -53,7 +54,7 @@ class SyncRepository @Inject constructor(
                 }
 
                 val request = StockTakeRequest(
-                    custID = "00",
+                    custID = customerId,
                     schedulerID = sId,
                     deviceID = deviceId,
                     stockTakeInfo = stockTakeInfoList

@@ -55,13 +55,14 @@ class DownloadRackViewModel @Inject constructor(
             
             try {
                 val baseUrl = preferenceManager.baseUrl.first()
+                val customerId = preferenceManager.customerId.first().ifEmpty { "00" }
                 val fullUrl = if (baseUrl.endsWith("/")) {
                     "${baseUrl}StockTake/GetAllRacks"
                 } else {
                     "${baseUrl}/StockTake/GetAllRacks"
                 }
 
-                val response = apiService.getAllRacks(fullUrl, "00")
+                val response = apiService.getAllRacks(fullUrl, customerId)
                 if (response.isSuccessful) {
                     val dtos = response.body() ?: emptyList()
                     val entities = dtos.map {

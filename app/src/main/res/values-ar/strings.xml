@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JetPackTwo</string>
+    <string name="app_name">DC STOCK TAKE</string>
     <string name="select_hardware">حدد الأجهزة</string>
     <string name="start_scan">بدء المسح</string>
     <string name="stop_scan">توقف</string>
