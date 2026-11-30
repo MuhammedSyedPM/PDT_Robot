@@ -30,12 +30,14 @@ object NetworkModule {
     @Singleton
     fun provideOkHttpClient(
         loggingInterceptor: HttpLoggingInterceptor,
-        mockInterceptor: com.technowave.trolley_robo.data.remote.ReportMockInterceptor
+        mockInterceptor: com.technowave.trolley_robo.data.remote.ReportMockInterceptor,
+        authInterceptor: com.technowave.trolley_robo.data.remote.AuthInterceptor
     ): OkHttpClient {
         return OkHttpClient.Builder()
             .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
             .writeTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+            .addInterceptor(authInterceptor)
             .addInterceptor(loggingInterceptor)
             .addInterceptor(mockInterceptor)
             .build()

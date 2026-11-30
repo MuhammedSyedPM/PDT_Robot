@@ -30,6 +30,7 @@ fun DownloadRackScreen(
     viewModel: DownloadRackViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val locationName by viewModel.locationName.collectAsState()
     var showBottomSheet by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState()
     
@@ -93,6 +94,7 @@ fun DownloadRackScreen(
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     DownloadControlsSection(
                         uiState = uiState,
+                        locationName = locationName,
                         onDownloadClick = { viewModel.downloadData() },
                         onViewListClick = { }, // Not used in tablet
                         showViewListButton = false
@@ -109,6 +111,7 @@ fun DownloadRackScreen(
             ) {
                 DownloadControlsSection(
                     uiState = uiState,
+                    locationName = locationName,
                     onDownloadClick = { viewModel.downloadData() },
                     onViewListClick = { showBottomSheet = true },
                     showViewListButton = true
@@ -171,6 +174,10 @@ fun RackListSection(items: List<com.technowave.trolley_robo.data.local.db.Expect
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(text = "Rack: ${rack.description}", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text(text = "Dept: ${rack.department}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (rack.epc.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(text = "Tag: ${rack.epc}", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
+                    }
                 }
             }
         }
@@ -183,6 +190,7 @@ fun RackListSection(items: List<com.technowave.trolley_robo.data.local.db.Expect
 @Composable
 fun DownloadControlsSection(
     uiState: DownloadRackUiState,
+    locationName: String = "",
     onDownloadClick: () -> Unit,
     onViewListClick: () -> Unit,
     showViewListButton: Boolean
@@ -190,20 +198,39 @@ fun DownloadControlsSection(
     Column(
         modifier = Modifier.fillMaxSize()
     ) {
-        // Top Right Time
-        Box(
+        // Top Row: Location Badge & Time
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(24.dp)
+                .height(32.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            if (locationName.isNotEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+                ) {
+                    Text(
+                        text = "Location: $locationName",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.width(1.dp))
+            }
+
             if (uiState is DownloadRackUiState.Success) {
                 val time = uiState.downloadTime
                 Text(
                     text = "Downloaded: $time",
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    modifier = Modifier.align(Alignment.TopEnd)
+                    fontSize = 14.sp
                 )
             }
         }

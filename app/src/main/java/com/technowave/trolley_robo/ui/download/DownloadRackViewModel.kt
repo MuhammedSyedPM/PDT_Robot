@@ -8,9 +8,11 @@ import com.technowave.trolley_robo.data.local.db.ExpectedItemEntity
 import com.technowave.trolley_robo.data.remote.ApiService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -38,6 +40,9 @@ class DownloadRackViewModel @Inject constructor(
     private val _uiState = MutableStateFlow<DownloadRackUiState>(DownloadRackUiState.Idle)
     val uiState: StateFlow<DownloadRackUiState> = _uiState.asStateFlow()
 
+    val locationName: StateFlow<String> = preferenceManager.locationName
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
     init {
         viewModelScope.launch {
             expectedItemDao.getAllExpectedItems().collect { items ->
@@ -56,26 +61,47 @@ class DownloadRackViewModel @Inject constructor(
             try {
                 val baseUrl = preferenceManager.baseUrl.first()
                 val customerId = preferenceManager.customerId.first().ifEmpty { "00" }
-                val fullUrl = if (baseUrl.endsWith("/")) {
-                    "${baseUrl}StockTake/GetAllRacks"
-                } else {
-                    "${baseUrl}/StockTake/GetAllRacks"
+                val locationIdStr = preferenceManager.locationId.first()
+                val locationId = locationIdStr.toIntOrNull() ?: 0
+
+                if (locationId <= 0) {
+                    _uiState.value = DownloadRackUiState.Error("Please select a Location in Settings first.")
+                    return@launch
                 }
 
-                val response = apiService.getAllRacks(fullUrl, customerId)
-                if (response.isSuccessful) {
-                    val dtos = response.body() ?: emptyList()
-                    val entities = dtos.map {
-                        ExpectedItemEntity(
-                            epc = it.shelfTagID,
-                            description = it.shelfName,
-                            department = it.department
-                        )
+                val cleanBase = baseUrl.trimEnd('/')
+                val fullUrl = if (cleanBase.endsWith("/api")) {
+                    "$cleanBase/LocationTagLinking/GetLocationTagList"
+                } else {
+                    "$cleanBase/api/LocationTagLinking/GetLocationTagList"
+                }
+
+                val response = apiService.getLocationTagList(
+                    url = fullUrl,
+                    custId = customerId,
+                    locationId = locationId
+                )
+                if (response.isSuccessful && response.body() != null) {
+                    val body = response.body()!!
+                    if (body.status) {
+                        val tagItems = body.dataSet?.data ?: emptyList()
+                        val entities = tagItems
+                            .filter { !it.locationAreaRFIDTag.isNullOrBlank() }
+                            .distinctBy { it.locationAreaRFIDTag }
+                            .map {
+                                ExpectedItemEntity(
+                                    epc = it.locationAreaRFIDTag,
+                                    description = it.locationAreaName,
+                                    department = it.department
+                                )
+                            }
+                        expectedItemDao.replaceAll(entities)
+                        
+                        val currentTime = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
+                        _uiState.value = DownloadRackUiState.Success(entities, currentTime)
+                    } else {
+                        _uiState.value = DownloadRackUiState.Error(body.errorDescription ?: "Failed to download racks")
                     }
-                    expectedItemDao.replaceAll(entities)
-                    
-                    val currentTime = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
-                    _uiState.value = DownloadRackUiState.Success(entities, currentTime)
                 } else {
                     _uiState.value = DownloadRackUiState.Error(response.getErrorMessage())
                 }

@@ -828,7 +828,15 @@ if (showUploadResultDialog) {
             hardwareType = loginViewModel.hardwareType.collectAsState().value,
             onHardwareTypeSelect = { loginViewModel.onHardwareTypeSelect(it) },
             settingsViewModel = settingsViewModel,
-            isLoginConfig = false
+            isLoginConfig = false,
+            locations = loginViewModel.locations.collectAsState().value,
+            selectedLocationName = loginViewModel.selectedLocationName.collectAsState().value,
+            onLocationSelect = { loginViewModel.onLocationSelect(it) },
+            onFetchLocations = { loginViewModel.fetchLocations() },
+            isLoadingLocations = loginViewModel.isLoadingLocations.collectAsState().value,
+            stockBotDevices = loginViewModel.stockBotDevices.collectAsState().value,
+            onStockBotDeviceSelect = { loginViewModel.onStockBotDeviceSelect(it) },
+            isLoadingDevices = loginViewModel.isLoadingDevices.collectAsState().value
         )
     }
 

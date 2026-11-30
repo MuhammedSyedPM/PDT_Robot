@@ -1,5 +1,7 @@
 package com.technowave.trolley_robo.ui.login
 
+import com.technowave.trolley_robo.data.model.LocationItem
+import com.technowave.trolley_robo.data.model.StockBotDevice
 import androidx.compose.animation.*
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -32,6 +34,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -246,11 +249,11 @@ fun ConfigDialog(
     baseUrl: String,
     onUrlChange: (String) -> Unit,
     onSaveUrl: () -> Unit,
-    devices: List<com.technowave.trolley_robo.data.model.Device>,
-    selectedDeviceName: String,
-    onDeviceSelect: (com.technowave.trolley_robo.data.model.Device) -> Unit,
-    onFetchDevices: () -> Unit,
-    isLoading: Boolean,
+    devices: List<com.technowave.trolley_robo.data.model.Device> = emptyList(),
+    selectedDeviceName: String = "Select Device",
+    onDeviceSelect: (com.technowave.trolley_robo.data.model.Device) -> Unit = {},
+    onFetchDevices: () -> Unit = {},
+    isLoading: Boolean = false,
     onDismiss: () -> Unit,
     epcFilter: String,
     onSaveFilter: (String) -> Unit,
@@ -259,7 +262,15 @@ fun ConfigDialog(
     settingsViewModel: com.technowave.trolley_robo.presentation.settings.SettingsViewModel,
     isLoginConfig: Boolean = false,
     customerId: String = "00",
-    onCustomerIdChange: (String) -> Unit = {}
+    onCustomerIdChange: (String) -> Unit = {},
+    locations: List<LocationItem> = emptyList(),
+    selectedLocationName: String = "Select Location",
+    onLocationSelect: (LocationItem) -> Unit = {},
+    onFetchLocations: () -> Unit = {},
+    isLoadingLocations: Boolean = false,
+    stockBotDevices: List<StockBotDevice> = emptyList(),
+    onStockBotDeviceSelect: (StockBotDevice) -> Unit = {},
+    isLoadingDevices: Boolean = false
 ) {
     var configMode by remember { mutableStateOf("MENU") } // MENU, URL, DEVICE, FILTER, HARDWARE, THEME
     var currentFilterText by remember { mutableStateOf(epcFilter) }
@@ -320,6 +331,7 @@ fun ConfigDialog(
                                     icon = Icons.Default.PrecisionManufacturing,
                                     onClick = { 
                                         configMode = "DEVICE"
+                                        onFetchLocations()
                                         onFetchDevices()
                                     }
                                 )
@@ -355,7 +367,20 @@ fun ConfigDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
                                 leadingIcon = { Icon(Icons.Default.Link, contentDescription = null) },
-                                singleLine = true
+                                singleLine = false,
+                                minLines = 1,
+                                maxLines = 4,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Uri,
+                                    imeAction = ImeAction.Done
+                                ),
+                                trailingIcon = if (baseUrl.isNotEmpty()) {
+                                    {
+                                        IconButton(onClick = { onUrlChange("") }) {
+                                            Icon(Icons.Default.Clear, contentDescription = "Clear URL")
+                                        }
+                                    }
+                                } else null
                             )
                             OutlinedTextField(
                                 value = customerId,
@@ -369,37 +394,138 @@ fun ConfigDialog(
                         }
                     }
                     "DEVICE" -> {
-                        if (isLoading) {
-                            CircularProgressIndicator(modifier = Modifier.padding(16.dp))
-                        } else {
-                            var expanded by remember { mutableStateOf(false) }
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            // 1. Location Dropdown
+                            var locationExpanded by remember { mutableStateOf(false) }
                             Box(modifier = Modifier.fillMaxWidth()) {
                                 OutlinedTextField(
-                                    value = selectedDeviceName,
+                                    value = if (selectedLocationName.isNotEmpty()) selectedLocationName else "Select Location",
                                     onValueChange = {},
                                     readOnly = true,
                                     modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("Select Hardware Device") },
+                                    label = { Text("Location") },
                                     shape = RoundedCornerShape(16.dp),
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.LocationOn,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    },
                                     trailingIcon = {
-                                        IconButton(onClick = { expanded = true }) {
-                                            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                                        if (isLoadingLocations) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(20.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        } else {
+                                            IconButton(onClick = { locationExpanded = true }) {
+                                                Icon(Icons.Default.ArrowDropDown, contentDescription = "Select Location")
+                                            }
                                         }
                                     }
                                 )
                                 DropdownMenu(
-                                    expanded = expanded,
-                                    onDismissRequest = { expanded = false },
-                                    modifier = Modifier.fillMaxWidth(0.8f)
+                                    expanded = locationExpanded,
+                                    onDismissRequest = { locationExpanded = false },
+                                    modifier = Modifier.fillMaxWidth(0.85f)
                                 ) {
-                                    devices.forEach { device ->
+                                    if (locations.isEmpty() && !isLoadingLocations) {
                                         DropdownMenuItem(
-                                            text = { Text("${device.deviceName} (${device.location})") },
-                                            onClick = {
-                                                onDeviceSelect(device)
-                                                expanded = false
-                                            }
+                                            text = { Text("No locations found", color = MaterialTheme.colorScheme.outline) },
+                                            onClick = { locationExpanded = false }
                                         )
+                                    } else {
+                                        locations.forEach { location ->
+                                            val codeSuffix = if (!location.locCode.isNullOrEmpty()) " (${location.locCode})" else ""
+                                            DropdownMenuItem(
+                                                text = { 
+                                                    Text(
+                                                        text = "${location.locName}$codeSuffix",
+                                                        fontWeight = if (location.locName == selectedLocationName) FontWeight.Bold else FontWeight.Normal
+                                                    ) 
+                                                },
+                                                onClick = {
+                                                    onLocationSelect(location)
+                                                    locationExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 2. Hardware Device Dropdown
+                            var deviceExpanded by remember { mutableStateOf(false) }
+                            val isLocationSelected = selectedLocationName.isNotEmpty() && selectedLocationName != "Select Location"
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                OutlinedTextField(
+                                    value = if (selectedDeviceName.isNotEmpty()) selectedDeviceName else "Select Device",
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    enabled = isLocationSelected,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Select Hardware Device") },
+                                    shape = RoundedCornerShape(16.dp),
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.PrecisionManufacturing,
+                                            contentDescription = null,
+                                            tint = if (isLocationSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                        )
+                                    },
+                                    supportingText = if (!isLocationSelected) {
+                                        { Text("Please select a location first") }
+                                    } else null,
+                                    trailingIcon = {
+                                        if (isLoadingDevices) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(20.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        } else {
+                                            IconButton(
+                                                onClick = { if (isLocationSelected) deviceExpanded = true },
+                                                enabled = isLocationSelected
+                                            ) {
+                                                Icon(Icons.Default.ArrowDropDown, contentDescription = "Select Device")
+                                            }
+                                        }
+                                    }
+                                )
+                                DropdownMenu(
+                                    expanded = deviceExpanded,
+                                    onDismissRequest = { deviceExpanded = false },
+                                    modifier = Modifier.fillMaxWidth(0.85f)
+                                ) {
+                                    val availableDevices = if (stockBotDevices.isNotEmpty()) {
+                                        stockBotDevices.map { it.stockbotDeviceName to { onStockBotDeviceSelect(it) } }
+                                    } else {
+                                        devices.map { "${it.deviceName} (${it.location})" to { onDeviceSelect(it) } }
+                                    }
+                                    if (availableDevices.isEmpty() && !isLoadingDevices) {
+                                        DropdownMenuItem(
+                                            text = { Text("No devices found for this location", color = MaterialTheme.colorScheme.outline) },
+                                            onClick = { deviceExpanded = false }
+                                        )
+                                    } else {
+                                        availableDevices.forEach { (name, onSelect) ->
+                                            DropdownMenuItem(
+                                                text = { 
+                                                    Text(
+                                                        text = name,
+                                                        fontWeight = if (name == selectedDeviceName || name.startsWith(selectedDeviceName)) FontWeight.Bold else FontWeight.Normal
+                                                    ) 
+                                                },
+                                                onClick = {
+                                                    onSelect()
+                                                    deviceExpanded = false
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }

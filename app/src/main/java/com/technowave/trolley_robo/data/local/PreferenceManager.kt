@@ -19,22 +19,47 @@ class PreferenceManager @Inject constructor(
     companion object {
         val BASE_URL_KEY = stringPreferencesKey("base_url")
         val CUSTOMER_ID_KEY = stringPreferencesKey("customer_id")
+        val USER_ID_KEY = stringPreferencesKey("user_id")
+        val LOCATION_ID_KEY = stringPreferencesKey("location_id")
+        val LOCATION_NAME_KEY = stringPreferencesKey("location_name")
         val DEVICE_ID_KEY = stringPreferencesKey("device_id")
         val DEVICE_NAME_KEY = stringPreferencesKey("device_name")
         val SCHEDULER_ID_KEY = stringPreferencesKey("scheduler_id")
         val EPC_FILTER_KEY = stringPreferencesKey("epc_filter")
+        val AUTH_TOKEN_KEY = stringPreferencesKey("auth_token")
         val IS_DARK_MODE_KEY = androidx.datastore.preferences.core.booleanPreferencesKey("is_dark_mode")
         val PRIMARY_COLOR_KEY = androidx.datastore.preferences.core.longPreferencesKey("primary_color")
-        val DEFAULT_BASE_URL = "https://stockbotapi.technowavegroup.com/api/"
+        val DEFAULT_BASE_URL = "https://dstore.technowavegroup.com/api/"
         val DEFAULT_CUSTOMER_ID = "00"
     }
 
     val baseUrl: Flow<String> = context.dataStore.data.map { preferences ->
-        preferences[BASE_URL_KEY] ?: DEFAULT_BASE_URL
+        val saved = preferences[BASE_URL_KEY]
+        if (saved == null || saved.contains("stockbotapi.technowavegroup.com")) {
+            DEFAULT_BASE_URL
+        } else {
+            saved
+        }
+    }
+
+    val authToken: Flow<String> = context.dataStore.data.map { preferences ->
+        preferences[AUTH_TOKEN_KEY] ?: ""
     }
 
     val customerId: Flow<String> = context.dataStore.data.map { preferences ->
         preferences[CUSTOMER_ID_KEY] ?: DEFAULT_CUSTOMER_ID
+    }
+
+    val userId: Flow<String> = context.dataStore.data.map { preferences ->
+        preferences[USER_ID_KEY] ?: "admin"
+    }
+
+    val locationId: Flow<String> = context.dataStore.data.map { preferences ->
+        preferences[LOCATION_ID_KEY] ?: ""
+    }
+
+    val locationName: Flow<String> = context.dataStore.data.map { preferences ->
+        preferences[LOCATION_NAME_KEY] ?: ""
     }
 
     val isDarkMode: Flow<Boolean> = context.dataStore.data.map { preferences ->
@@ -85,6 +110,26 @@ class PreferenceManager @Inject constructor(
         }
     }
 
+    suspend fun saveLocation(id: String, name: String) {
+        context.dataStore.edit { preferences ->
+            preferences[LOCATION_ID_KEY] = id
+            preferences[LOCATION_NAME_KEY] = name
+        }
+    }
+
+    suspend fun saveUserId(userId: String) {
+        context.dataStore.edit { preferences ->
+            preferences[USER_ID_KEY] = userId
+        }
+    }
+
+    suspend fun clearDevice() {
+        context.dataStore.edit { preferences ->
+            preferences.remove(DEVICE_ID_KEY)
+            preferences.remove(DEVICE_NAME_KEY)
+        }
+    }
+
     suspend fun saveDevice(id: String, name: String) {
         context.dataStore.edit { preferences ->
             preferences[DEVICE_ID_KEY] = id
@@ -101,6 +146,18 @@ class PreferenceManager @Inject constructor(
     suspend fun saveEpcFilter(filter: String) {
         context.dataStore.edit { preferences ->
             preferences[EPC_FILTER_KEY] = filter
+        }
+    }
+
+    suspend fun saveAuthToken(token: String) {
+        context.dataStore.edit { preferences ->
+            preferences[AUTH_TOKEN_KEY] = token
+        }
+    }
+
+    suspend fun clearAuthToken() {
+        context.dataStore.edit { preferences ->
+            preferences.remove(AUTH_TOKEN_KEY)
         }
     }
 }
