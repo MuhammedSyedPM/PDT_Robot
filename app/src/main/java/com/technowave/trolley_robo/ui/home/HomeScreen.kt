@@ -31,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.ui.graphics.graphicsLayer
@@ -62,6 +63,8 @@ fun HomeScreen(
     val scannerSpec by viewModel.scannerSpec.collectAsState()
     val isDarkMode by settingsViewModel.isDarkMode.collectAsState()
     val isUploading by viewModel.isUploading.collectAsState()
+    val isClearing by viewModel.isClearing.collectAsState()
+    val uploadProgress by viewModel.uploadProgress.collectAsState()
     val uploadResult by viewModel.uploadResult.collectAsState()
     val configuredDeviceName by viewModel.configuredDeviceName.collectAsState()
     
@@ -91,7 +94,9 @@ fun HomeScreen(
     }
 
     BackHandler {
-        handleBackPress()
+        if (!isUploading && !isClearing) {
+            handleBackPress()
+        }
     }
 
     Scaffold(
@@ -344,7 +349,7 @@ fun HomeScreen(
                             subtitle = if (totalScannedCount > 0) "Sync Required" else "Everything Synced",
                             icon = Icons.Default.CloudUpload,
                             color = if (totalScannedCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                            onClick = { if (totalScannedCount > 0 && !isUploading) viewModel.uploadTags() },
+                            onClick = { if (totalScannedCount > 0 && !isUploading && !isClearing) viewModel.uploadTags() },
                             badgeCount = totalScannedCount
                         )
                         ActionCard(
@@ -361,7 +366,7 @@ fun HomeScreen(
                             subtitle = "Wipe Database",
                             icon = Icons.Default.DeleteForever,
                             color = MaterialTheme.colorScheme.error,
-                            onClick = { showClearDialog = true }
+                            onClick = { if (!isClearing && !isUploading) showClearDialog = true }
                         )
                         ActionCard(
                             modifier = Modifier.weight(1f),
@@ -420,7 +425,7 @@ fun HomeScreen(
                             subtitle = if (totalScannedCount > 0) "Sync Required" else "Everything Synced",
                             icon = Icons.Default.CloudUpload,
                             color = if (totalScannedCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                            onClick = { if (totalScannedCount > 0 && !isUploading) viewModel.uploadTags() },
+                            onClick = { if (totalScannedCount > 0 && !isUploading && !isClearing) viewModel.uploadTags() },
                             badgeCount = totalScannedCount
                         )
                     }
@@ -442,7 +447,7 @@ fun HomeScreen(
                             subtitle = "Wipe Database",
                             icon = Icons.Default.DeleteForever,
                             color = MaterialTheme.colorScheme.error,
-                            onClick = { showClearDialog = true }
+                            onClick = { if (!isClearing && !isUploading) showClearDialog = true }
                         )
                     }
                     Row(
@@ -503,16 +508,103 @@ fun HomeScreen(
         if (isUploading) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
-                color = Color.Black.copy(alpha = 0.5f)
+                color = Color.Black.copy(alpha = 0.65f)
             ) {
                 Column(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 32.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     AnimatedUploadingIcon()
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text("Uploading Inventory...", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Uploading Inventory...",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    if (uploadProgress.total > 0) {
+                        Text(
+                            text = "${uploadProgress.percent}%",
+                            color = Color.White,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LinearProgressIndicator(
+                            progress = { uploadProgress.fraction },
+                            modifier = Modifier
+                                .widthIn(max = 320.dp)
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = Color.White.copy(alpha = 0.25f)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "${uploadProgress.uploaded} / ${uploadProgress.total} tags",
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .widthIn(max = 320.dp)
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = Color.White.copy(alpha = 0.25f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Global Clear Loading Overlay
+        if (isClearing) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    ),
+                color = Color.Black.copy(alpha = 0.65f)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 32.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(48.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = Color.White.copy(alpha = 0.25f),
+                        strokeWidth = 4.dp
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "Clearing Data...",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Please wait while records are removed",
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
         }
@@ -568,9 +660,11 @@ if (showUploadResultDialog) {
             title = { Text("Clear Data") },
             text = { Text("Do you want to clear all scanned tags?") },
             confirmButton = {
-                TextButton(onClick = rememberDebouncedClick { 
-                    viewModel.clearAllTags()
-                    showClearDialog = false 
+                TextButton(onClick = rememberDebouncedClick {
+                    if (!isClearing) {
+                        showClearDialog = false
+                        viewModel.clearAllTags()
+                    }
                 }) {
                     Text("YES", color = MaterialTheme.colorScheme.error)
                 }

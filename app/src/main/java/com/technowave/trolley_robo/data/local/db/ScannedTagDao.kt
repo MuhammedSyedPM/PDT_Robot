@@ -18,6 +18,15 @@ interface ScannedTagDao {
     @Query("SELECT COUNT(*) FROM scanned_tags")
     fun getTagCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM scanned_tags")
+    suspend fun getTagCountOnce(): Int
+
+    @Query("SELECT DISTINCT schedulerId FROM scanned_tags")
+    suspend fun getDistinctSchedulerIds(): List<String>
+
+    @Query("SELECT * FROM scanned_tags WHERE schedulerId = :schedulerId LIMIT :limit")
+    suspend fun getTagsBatchByScheduler(schedulerId: String, limit: Int): List<ScannedTag>
+
     @Delete
     suspend fun deleteTags(tags: List<ScannedTag>)
 

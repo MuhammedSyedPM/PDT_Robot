@@ -19,6 +19,7 @@ import javax.inject.Inject
 import com.technowave.trolley_robo.util.getErrorMessage
 
 sealed class DownloadRackUiState {
+    object Loading : DownloadRackUiState()
     object Idle : DownloadRackUiState()
     object Downloading : DownloadRackUiState()
     data class Success(
@@ -35,15 +36,19 @@ class DownloadRackViewModel @Inject constructor(
     private val expectedItemDao: ExpectedItemDao
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow<DownloadRackUiState>(DownloadRackUiState.Idle)
+    private val _uiState = MutableStateFlow<DownloadRackUiState>(DownloadRackUiState.Loading)
     val uiState: StateFlow<DownloadRackUiState> = _uiState.asStateFlow()
 
     init {
         viewModelScope.launch {
             expectedItemDao.getAllExpectedItems().collect { items ->
                 if (_uiState.value !is DownloadRackUiState.Downloading) {
-                    val currentTime = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
-                    _uiState.value = DownloadRackUiState.Success(items, currentTime)
+                    if (items.isNotEmpty()) {
+                        val currentTime = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
+                        _uiState.value = DownloadRackUiState.Success(items, currentTime)
+                    } else {
+                        _uiState.value = DownloadRackUiState.Idle
+                    }
                 }
             }
         }

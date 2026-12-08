@@ -62,7 +62,27 @@ fun DownloadRackScreen(
             )
         }
     ) { paddingValues ->
-        if (isTablet) {
+        if (uiState is DownloadRackUiState.Loading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator()
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "Loading racks...",
+                        fontSize = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else if (isTablet) {
             // Split-screen Layout for Tablet
             Row(
                 modifier = Modifier

@@ -1,9 +1,11 @@
 package com.technowave.trolley_robo.presentation.rfid
 
 import android.app.Activity
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.technowave.trolley_robo.BuildConfig
 import com.technowave.trolley_robo.domain.model.BarcodeEvent
 import com.technowave.trolley_robo.domain.model.ReaderStatus
 import com.technowave.trolley_robo.domain.model.TagReadEvent
@@ -38,6 +40,17 @@ import com.technowave.trolley_robo.data.model.StockTakeResponse
 import com.technowave.trolley_robo.data.local.PreferenceManager
 import com.technowave.trolley_robo.util.Beeper
 
+data class UploadProgress(
+    val uploaded: Int = 0,
+    val total: Int = 0
+) {
+    val percent: Int
+        get() = if (total > 0) ((uploaded * 100L) / total).toInt().coerceIn(0, 100) else 0
+
+    val fraction: Float
+        get() = if (total > 0) (uploaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+}
+
 @HiltViewModel
 class RfidViewModel @Inject constructor(
     private val rfidRepository: RfidRepository,
@@ -52,16 +65,19 @@ class RfidViewModel @Inject constructor(
     private val _isUploading = MutableStateFlow(false)
     val isUploading: StateFlow<Boolean> = _isUploading.asStateFlow()
 
+    private val _uploadProgress = MutableStateFlow(UploadProgress())
+    val uploadProgress: StateFlow<UploadProgress> = _uploadProgress.asStateFlow()
+
     private val saveStateLock = Any()
     private var activeSaveCount = 0
     private val _isSavingTags = MutableStateFlow(false)
     val isSavingTags: StateFlow<Boolean> = _isSavingTags.asStateFlow()
 
-    private val _uploadResult = MutableStateFlow<Result<Pair<StockTakeResponse, List<com.technowave.trolley_robo.data.local.db.ScannedTag>>>?>(null)
-    val uploadResult: StateFlow<Result<Pair<StockTakeResponse, List<com.technowave.trolley_robo.data.local.db.ScannedTag>>>?> = _uploadResult.asStateFlow()
+    private val _isClearing = MutableStateFlow(false)
+    val isClearing: StateFlow<Boolean> = _isClearing.asStateFlow()
 
-    private val _lastUploadedTags = MutableStateFlow<List<com.technowave.trolley_robo.data.local.db.ScannedTag>>(emptyList())
-    val lastUploadedTags: StateFlow<List<com.technowave.trolley_robo.data.local.db.ScannedTag>> = _lastUploadedTags.asStateFlow()
+    private val _uploadResult = MutableStateFlow<Result<StockTakeResponse>?>(null)
+    val uploadResult: StateFlow<Result<StockTakeResponse>?> = _uploadResult.asStateFlow()
 
     val readerStatus: StateFlow<ReaderStatus> = rfidRepository.readerStatus
     val scannerSpec: StateFlow<String> = MutableStateFlow(rfidRepository.getSavedScannerSpec()).asStateFlow()
@@ -204,7 +220,7 @@ class RfidViewModel @Inject constructor(
 
     fun disconnect() = rfidRepository.disconnectReader()
     fun startReader() {
-        if (_isSavingTags.value) return
+        if (_isSavingTags.value || _isClearing.value) return
         rfidRepository.startReader()
     }
     fun stopReader() = rfidRepository.stopReader()
@@ -234,6 +250,7 @@ class RfidViewModel @Inject constructor(
     fun switchHardware(type: String) = rfidRepository.switchHardware(type)
     fun getCurrentHardwareType(): String = rfidRepository.getCurrentType()
     fun saveCurrentTags(clearAfterSave: Boolean = false): Job {
+        if (_isClearing.value) return Job().apply { complete() }
         val currentTags = synchronized(sessionTagLock) {
             sessionTagsMap.values.toList() // Capture immediately to avoid race condition
         }
@@ -248,8 +265,14 @@ class RfidViewModel @Inject constructor(
                     .map { com.technowave.trolley_robo.data.local.db.ScannedTag(epc = it.epc, schedulerId = schedulerId) }
                 
                 if (tagsToSave.isNotEmpty()) {
+                    val insertStartMs = if (BuildConfig.DEBUG) SystemClock.elapsedRealtime() else 0L
                     scannedTagDao.insertTags(tagsToSave)
-                    Log.d("RfidViewModel", "Saved ${tagsToSave.size} tags with scheduler $schedulerId")
+                    if (BuildConfig.DEBUG) {
+                        val insertDurationMs = SystemClock.elapsedRealtime() - insertStartMs
+                        Log.d("RfidViewModel", "Saved ${tagsToSave.size} tags with scheduler $schedulerId in ${insertDurationMs}ms")
+                    } else {
+                        Log.d("RfidViewModel", "Saved ${tagsToSave.size} tags with scheduler $schedulerId")
+                    }
                 }
             } finally {
                 if (clearAfterSave) {
@@ -264,22 +287,43 @@ class RfidViewModel @Inject constructor(
     }
 
     fun clearAllTags() {
-        viewModelScope.launch {
-            scannedTagDao.clearAll()
-            Log.d("RfidViewModel", "Cleared all tags from database")
+        if (_isClearing.value || _isUploading.value || _isSavingTags.value) return
+        _isClearing.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val clearStartMs = if (BuildConfig.DEBUG) SystemClock.elapsedRealtime() else 0L
+                scannedTagDao.clearAll()
+                if (BuildConfig.DEBUG) {
+                    val clearDurationMs = SystemClock.elapsedRealtime() - clearStartMs
+                    Log.d("RfidViewModel", "Cleared all tags from database in ${clearDurationMs}ms")
+                } else {
+                    Log.d("RfidViewModel", "Cleared all tags from database")
+                }
+            } catch (e: Exception) {
+                Log.e("RfidViewModel", "Failed to clear tags from database", e)
+            } finally {
+                _isClearing.value = false
+            }
         }
     }
 
     fun uploadTags() {
+        if (_isUploading.value || _isClearing.value) return
         viewModelScope.launch {
             _isUploading.value = true
+            _uploadProgress.value = UploadProgress()
             _uploadResult.value = null
-            val result = syncRepository.uploadInventory()
-            if (result.isSuccess) {
-                _lastUploadedTags.value = result.getOrNull()?.second ?: emptyList()
+            try {
+                val result = syncRepository.uploadInventory(
+                    onProgress = { uploaded, total ->
+                        _uploadProgress.value = UploadProgress(uploaded = uploaded, total = total)
+                    }
+                )
+                _uploadResult.value = result
+            } finally {
+                _isUploading.value = false
+                _uploadProgress.value = UploadProgress()
             }
-            _uploadResult.value = result
-            _isUploading.value = false
         }
     }
 
