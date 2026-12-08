@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.technowave.trolley_robo.util.rememberDebouncedClick
 
 enum class StockFilter {
     ALL, VARIANCE
@@ -54,14 +55,10 @@ fun StockStatusScreen(
     }
 
     var selectedFilter by remember { mutableStateOf(StockFilter.ALL) }
-    var pendingNavigation by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val handleBack = rememberDebouncedClick { onBack() }
 
-    LaunchedEffect(pendingNavigation) {
-        if (pendingNavigation != null) {
-            kotlinx.coroutines.delay(400)
-            pendingNavigation?.invoke()
-            pendingNavigation = null
-        }
+    androidx.activity.compose.BackHandler {
+        handleBack()
     }
 
     val filteredData = remember(selectedFilter, uiState) {
@@ -80,12 +77,12 @@ fun StockStatusScreen(
             TopAppBar(
                 title = { Text("Stock Status", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = { pendingNavigation = onBack }) {
+                    IconButton(onClick = handleBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    IconButton(onClick = { settingsViewModel.toggleTheme() }) {
+                    IconButton(onClick = rememberDebouncedClick { settingsViewModel.toggleTheme() }) {
                         Icon(
                             imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
                             contentDescription = "Toggle Theme",
@@ -158,13 +155,6 @@ fun StockStatusScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            if (pendingNavigation != null) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                )
-            }
             if (!isTablet) {
                 // Filter Row
                 Row(

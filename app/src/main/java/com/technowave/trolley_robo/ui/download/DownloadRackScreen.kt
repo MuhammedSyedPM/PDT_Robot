@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.technowave.trolley_robo.data.remote.model.RackStatusDto
+import com.technowave.trolley_robo.util.rememberDebouncedClick
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -36,6 +37,11 @@ fun DownloadRackScreen(
     val configuration = LocalConfiguration.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val isTablet = configuration.screenWidthDp > 600
+    val handleBack = rememberDebouncedClick { onBack() }
+
+    androidx.activity.compose.BackHandler {
+        handleBack()
+    }
 
     if (uiState is DownloadRackUiState.Error) {
         com.technowave.trolley_robo.ui.components.ApiErrorDialog(
@@ -49,7 +55,7 @@ fun DownloadRackScreen(
             TopAppBar(
                 title = { Text("Download Racks") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = handleBack) {
                         Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Back")
                     }
                 }
@@ -259,7 +265,7 @@ fun DownloadControlsSection(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Button(
-                onClick = onDownloadClick,
+                onClick = rememberDebouncedClick { onDownloadClick() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
@@ -272,7 +278,7 @@ fun DownloadControlsSection(
 
             if (showViewListButton) {
                 Button(
-                    onClick = onViewListClick,
+                    onClick = rememberDebouncedClick { onViewListClick() },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),

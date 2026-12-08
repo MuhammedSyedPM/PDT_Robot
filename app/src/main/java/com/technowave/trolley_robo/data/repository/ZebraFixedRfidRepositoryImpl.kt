@@ -28,7 +28,7 @@ class ZebraFixedRfidRepositoryImpl @Inject constructor(
     private val _readerStatus = MutableStateFlow(ReaderStatus("Disconnected", Color.RED, false))
     override val readerStatus: StateFlow<ReaderStatus> = _readerStatus.asStateFlow()
 
-    private val _tagReadEvents = MutableSharedFlow<TagReadEvent>(extraBufferCapacity = 64)
+    private val _tagReadEvents = MutableSharedFlow<TagReadEvent>(extraBufferCapacity = 4096)
     override val tagReadEvents: SharedFlow<TagReadEvent> = _tagReadEvents.asSharedFlow()
 
     private val _barcodeEvents = MutableSharedFlow<BarcodeEvent>(extraBufferCapacity = 16)
@@ -41,6 +41,7 @@ class ZebraFixedRfidRepositoryImpl @Inject constructor(
     private var reader: RFIDReader? = null
     private var antennaInfo: AntennaInfo? = null
     private var tagsCount = 0
+    private val seenEpcs = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var isInventoryRunning = false
     private var currentEpcFilter = ""
     private var currentTracingEpc: String? = null
@@ -226,6 +227,7 @@ class ZebraFixedRfidRepositoryImpl @Inject constructor(
                     } catch (_: Exception) {}
 
                     tagsCount = 0
+                    seenEpcs.clear()
                     try {
                         r.Actions.purgeTags()
                     } catch (e: Exception) {
@@ -412,8 +414,10 @@ class ZebraFixedRfidRepositoryImpl @Inject constructor(
             } else {
                 if (epc.length == 24) {
                     if (currentEpcFilter.isEmpty() || epc.startsWith(currentEpcFilter, ignoreCase = true) || epc.startsWith("C", ignoreCase = true)) {
-                        tagsCount++
-                        _tagReadEvents.tryEmit(TagReadEvent(epc, tagsCount))
+                        if (seenEpcs.add(epc)) {
+                            tagsCount = seenEpcs.size
+                            _tagReadEvents.tryEmit(TagReadEvent(epc, tagsCount))
+                        }
                     }
                 }
             }

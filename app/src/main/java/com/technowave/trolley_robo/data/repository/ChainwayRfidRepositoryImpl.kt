@@ -44,7 +44,7 @@ class ChainwayRfidRepositoryImpl @Inject constructor(
     )
     override val readerStatus: StateFlow<ReaderStatus> = _readerStatus.asStateFlow()
 
-    private val _tagReadEvents = MutableSharedFlow<TagReadEvent>(extraBufferCapacity = 64)
+    private val _tagReadEvents = MutableSharedFlow<TagReadEvent>(extraBufferCapacity = 4096)
     override val tagReadEvents: SharedFlow<TagReadEvent> = _tagReadEvents.asSharedFlow()
 
     private val _barcodeEvents = MutableSharedFlow<BarcodeEvent>(extraBufferCapacity = 16)
@@ -52,8 +52,9 @@ class ChainwayRfidRepositoryImpl @Inject constructor(
 
     private var mReader: RFIDWithUHFUART? = null
     private var readingEnabled = true
+    @Volatile
     private var isInventoryRunning = false
-    private val rfidDataCaptured = mutableSetOf<String>()
+    private val rfidDataCaptured = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var tagsCount = 0
     private var currentEpcFilter = ""
 
@@ -114,17 +115,13 @@ class ChainwayRfidRepositoryImpl @Inject constructor(
             tagsCount = 0
             reader.setInventoryCallback(object : IUHFInventoryCallback {
                 override fun callback(info: UHFTAGInfo?) {
-                    Log.d("ChainwayRepo", "Callback received: info=$info")
                     info?.let { tag ->
                         val epc = tag.getEPC() ?: ""
-                        Log.d("ChainwayRepo", "Tag EPC: $epc, RSSI: ${tag.getRssi()}")
-                        if (epc.isNotEmpty() && epc.length == 24 && !rfidDataCaptured.contains(epc)) {
+                        if (epc.isNotEmpty() && epc.length == 24) {
                             if (currentEpcFilter.isEmpty() || epc.startsWith(currentEpcFilter, ignoreCase = true) || epc.startsWith("C", ignoreCase = true)) {
-                                rfidDataCaptured.add(epc)
-                                tagsCount++
-                                Log.d("ChainwayRepo", "Emitting tag: $epc (Total: $tagsCount)")
-                                scope.launch {
-                                    _tagReadEvents.emit(TagReadEvent(epc, tagsCount))
+                                if (rfidDataCaptured.add(epc)) {
+                                    tagsCount = rfidDataCaptured.size
+                                    _tagReadEvents.tryEmit(TagReadEvent(epc, tagsCount))
                                 }
                             }
                         }
@@ -143,8 +140,13 @@ class ChainwayRfidRepositoryImpl @Inject constructor(
     }
 
     override fun stopReader() {
-        if (mReader?.stopInventory() == true) {
-            isInventoryRunning = false
+        isInventoryRunning = false
+        scope.launch(Dispatchers.IO) {
+            try {
+                mReader?.stopInventory()
+            } catch (e: Exception) {
+                Log.e("ChainwayRepo", "stopReader error: ${e.message}")
+            }
         }
     }
 

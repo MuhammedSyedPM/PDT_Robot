@@ -9,7 +9,12 @@ import com.technowave.trolley_robo.domain.model.ReaderStatus
 import com.technowave.trolley_robo.domain.model.TagReadEvent
 import com.technowave.trolley_robo.domain.model.TracedTagInfo
 import com.technowave.trolley_robo.domain.repository.RfidRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.technowave.trolley_robo.domain.model.DepartmentProgress
@@ -47,6 +52,11 @@ class RfidViewModel @Inject constructor(
     private val _isUploading = MutableStateFlow(false)
     val isUploading: StateFlow<Boolean> = _isUploading.asStateFlow()
 
+    private val saveStateLock = Any()
+    private var activeSaveCount = 0
+    private val _isSavingTags = MutableStateFlow(false)
+    val isSavingTags: StateFlow<Boolean> = _isSavingTags.asStateFlow()
+
     private val _uploadResult = MutableStateFlow<Result<Pair<StockTakeResponse, List<com.technowave.trolley_robo.data.local.db.ScannedTag>>>?>(null)
     val uploadResult: StateFlow<Result<Pair<StockTakeResponse, List<com.technowave.trolley_robo.data.local.db.ScannedTag>>>?> = _uploadResult.asStateFlow()
 
@@ -56,8 +66,14 @@ class RfidViewModel @Inject constructor(
     val readerStatus: StateFlow<ReaderStatus> = rfidRepository.readerStatus
     val scannerSpec: StateFlow<String> = MutableStateFlow(rfidRepository.getSavedScannerSpec()).asStateFlow()
 
+    private val sessionTagLock = Any()
+    private val sessionTagsMap = LinkedHashMap<String, TagReadEvent>()
+    private val tagFlushSignal = Channel<Unit>(Channel.CONFLATED)
+
     private val _tagReads = MutableStateFlow<List<TagReadEvent>>(emptyList())
     val tagReads: StateFlow<List<TagReadEvent>> = _tagReads.asStateFlow()
+
+    private val _sessionScannedEpcs = MutableStateFlow<Set<String>>(emptySet())
 
     private val _barcodeScans = MutableStateFlow<List<BarcodeEvent>>(emptyList())
     val barcodeScans: StateFlow<List<BarcodeEvent>> = _barcodeScans.asStateFlow()
@@ -66,42 +82,86 @@ class RfidViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val existingTagEpcs: StateFlow<Set<String>> = scannedTagDao.getAllTags()
-        .map { tags -> tags.map { it.epc }.toSet() }
+        .map { tags -> tags.mapTo(HashSet(tags.size)) { it.epc } }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     val configuredDeviceName: StateFlow<String> = preferenceManager.deviceName
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "Select Device")
 
+    val newSessionTagsCount: StateFlow<Int> = combine(
+        existingTagEpcs,
+        _sessionScannedEpcs
+    ) { existing, sessionEpcs ->
+        var count = 0
+        for (epc in sessionEpcs) {
+            if (epc !in existing) count++
+        }
+        count
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    private val groupedExpectedItems = expectedItemDao.getAllExpectedItems()
+        .map { allItems ->
+            allItems.groupBy { it.department }.map { (dept, itemsInDept) ->
+                val productEpcs = itemsInDept.groupBy { it.description }.map { (desc, items) ->
+                    desc to items.map { it.epc }
+                }
+                dept to productEpcs
+            }
+        }
+        .flowOn(Dispatchers.Default)
+
     val departmentProgress: StateFlow<List<DepartmentProgress>> = combine(
         existingTagEpcs,
-        tagReads,
-        expectedItemDao.getAllExpectedItems()
-    ) { existing, reads, allItems ->
-        val scannedEpcs = existing + reads.map { it.epc }.toSet()
-        
-        // Group by department
-        val grouped = allItems.groupBy { it.department }
-        
-        grouped.map { (dept, itemsInDept) ->
-            // Group identical items within the department by their description
-            val products = itemsInDept.groupBy { it.description }.map { (desc, items) ->
-                val expectedCount = items.size
-                val scannedCount = items.count { it.epc in scannedEpcs }
+        _sessionScannedEpcs,
+        groupedExpectedItems
+    ) { existing, sessionEpcs, grouped ->
+        grouped.map { (dept, productEpcs) ->
+            val products = productEpcs.map { (desc, epcs) ->
+                val expectedCount = epcs.size
+                var scannedCount = 0
+                for (epc in epcs) {
+                    if (epc in existing || epc in sessionEpcs) {
+                        scannedCount++
+                    }
+                }
                 ProductProgress(desc, expectedCount, scannedCount)
             }
-            
+
             DepartmentProgress(dept, products)
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
-        rfidRepository.tagReadEvents
-            .onEach { event ->
-                _tagReads.update { list -> list + event }
-                // beeper.playReadSound() // Disabled as per user request
+        viewModelScope.launch(Dispatchers.Default) {
+            for (unit in tagFlushSignal) {
+                publishSessionTags()
+                delay(120)
             }
-            .catch { }
-            .launchIn(viewModelScope)
+        }
+
+        viewModelScope.launch(Dispatchers.Default) {
+            rfidRepository.tagReadEvents
+                .catch { }
+                .collect { event ->
+                    val added = synchronized(sessionTagLock) {
+                        if (!sessionTagsMap.containsKey(event.epc)) {
+                            sessionTagsMap[event.epc] = event
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    if (added) {
+                        tagFlushSignal.trySend(Unit)
+                    }
+                    // beeper.playReadSound() // Disabled as per user request
+                }
+        }
 
         rfidRepository.barcodeEvents
             .onEach { event ->
@@ -143,10 +203,26 @@ class RfidViewModel @Inject constructor(
     }
 
     fun disconnect() = rfidRepository.disconnectReader()
-    fun startReader() = rfidRepository.startReader()
+    fun startReader() {
+        if (_isSavingTags.value) return
+        rfidRepository.startReader()
+    }
     fun stopReader() = rfidRepository.stopReader()
     fun setReadingEnabled(enabled: Boolean) = rfidRepository.setReadingEnabled(enabled)
-    fun clearTagReads() { _tagReads.value = emptyList() }
+    private fun publishSessionTags() {
+        synchronized(sessionTagLock) {
+            _tagReads.value = sessionTagsMap.values.toList()
+            _sessionScannedEpcs.value = HashSet(sessionTagsMap.keys)
+        }
+    }
+
+    fun clearTagReads() {
+        synchronized(sessionTagLock) {
+            sessionTagsMap.clear()
+            _tagReads.value = emptyList()
+            _sessionScannedEpcs.value = emptySet()
+        }
+    }
     fun clearBarcodeScans() { _barcodeScans.value = emptyList() }
     fun launchDeviceList(activity: Activity) = rfidRepository.launchDeviceList(activity)
 
@@ -157,17 +233,32 @@ class RfidViewModel @Inject constructor(
 
     fun switchHardware(type: String) = rfidRepository.switchHardware(type)
     fun getCurrentHardwareType(): String = rfidRepository.getCurrentType()
-    fun saveCurrentTags() {
-        val currentTags = _tagReads.value // Capture immediately to avoid race condition
-        viewModelScope.launch {
-            val schedulerId = preferenceManager.schedulerId.first().ifEmpty { "1" }
-            val tagsToSave = currentTags
-                .distinctBy { it.epc }
-                .map { com.technowave.trolley_robo.data.local.db.ScannedTag(epc = it.epc, schedulerId = schedulerId) }
-            
-            if (tagsToSave.isNotEmpty()) {
-                scannedTagDao.insertTags(tagsToSave)
-                Log.d("RfidViewModel", "Saved ${tagsToSave.size} tags with scheduler $schedulerId")
+    fun saveCurrentTags(clearAfterSave: Boolean = false): Job {
+        val currentTags = synchronized(sessionTagLock) {
+            sessionTagsMap.values.toList() // Capture immediately to avoid race condition
+        }
+        synchronized(saveStateLock) {
+            activeSaveCount++
+            _isSavingTags.value = true
+        }
+        return viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val schedulerId = preferenceManager.schedulerId.first().ifEmpty { "1" }
+                val tagsToSave = currentTags
+                    .map { com.technowave.trolley_robo.data.local.db.ScannedTag(epc = it.epc, schedulerId = schedulerId) }
+                
+                if (tagsToSave.isNotEmpty()) {
+                    scannedTagDao.insertTags(tagsToSave)
+                    Log.d("RfidViewModel", "Saved ${tagsToSave.size} tags with scheduler $schedulerId")
+                }
+            } finally {
+                if (clearAfterSave) {
+                    clearTagReads()
+                }
+                synchronized(saveStateLock) {
+                    activeSaveCount = (activeSaveCount - 1).coerceAtLeast(0)
+                    _isSavingTags.value = activeSaveCount > 0
+                }
             }
         }
     }

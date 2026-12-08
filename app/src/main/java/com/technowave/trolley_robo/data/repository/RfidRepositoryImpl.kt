@@ -63,16 +63,17 @@ class RfidRepositoryImpl @Inject constructor(
     )
     override val readerStatus: StateFlow<ReaderStatus> = _readerStatus.asStateFlow()
 
-    private val _tagReadEvents = MutableSharedFlow<TagReadEvent>(extraBufferCapacity = 64)
+    private val _tagReadEvents = MutableSharedFlow<TagReadEvent>(extraBufferCapacity = 4096)
     override val tagReadEvents: SharedFlow<TagReadEvent> = _tagReadEvents.asSharedFlow()
 
     private val _barcodeEvents = MutableSharedFlow<BarcodeEvent>(extraBufferCapacity = 16)
     override val barcodeEvents: SharedFlow<BarcodeEvent> = _barcodeEvents.asSharedFlow()
 
     private var readingEnabled = true
+    @Volatile
     private var mTriggerDown = false
     private var mTagsAddedCounter = 0
-    private val rfidDataCaptured = mutableSetOf<String>()
+    private val rfidDataCaptured = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var mScanning = false
     private var mAiming = false
     private var currentEpcFilter = ""
@@ -223,11 +224,15 @@ class RfidRepositoryImpl @Inject constructor(
     }
 
     override fun stopReader() {
-        try {
-            if (mNurApi.isInventoryStreamRunning) mNurApi.stopInventoryStream()
-            mTriggerDown = false
-        } catch (ex: Exception) {
-            updateStatus(ex.message ?: "Error", Color.RED, _readerStatus.value.isConnected)
+        mTriggerDown = false
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (::mNurApi.isInitialized && mNurApi.isInventoryStreamRunning) {
+                    mNurApi.stopInventoryStream()
+                }
+            } catch (ex: Exception) {
+                updateStatus(ex.message ?: "Error", Color.RED, _readerStatus.value.isConnected)
+            }
         }
     }
 
@@ -323,35 +328,40 @@ class RfidRepositoryImpl @Inject constructor(
             return
         }
 
-        scope.launch {
-            try {
-                val tagStorage = mNurApi.storage
-                for (i in 0 until tagStorage.size()) {
+        try {
+            val tagStorage = mNurApi.storage
+            val epcBatch = synchronized(tagStorage) {
+                val size = tagStorage.size()
+                if (size == 0) return
+                val list = ArrayList<String>(size)
+                for (i in 0 until size) {
                     val tag = tagStorage.get(i)
-                    val epcString = NurApi.byteArrayToHexString(tag.epc)
-                    
-                    // Filter 24 digit tags
-                    if (epcString.length != 24) continue
-                    
-                    // Apply EPC Prefix Filter if active
-                    if (currentEpcFilter.isNotEmpty() && !epcString.startsWith(currentEpcFilter, ignoreCase = true) && !epcString.startsWith("C", ignoreCase = true)) {
-                        continue
-                    }
-                    
-                    // Filter duplicates in this session
-                    if (rfidDataCaptured.contains(epcString.trim())) continue
-                    rfidDataCaptured.add(epcString.trim())
-
-                    Log.d("RfidRepositoryImpl", "Read tag: $epcString")
-                    if (readingEnabled) {
-                        _tagReadEvents.tryEmit(
-                            TagReadEvent(epcString, rfidDataCaptured.size)
-                        )
-                    }
+                    list.add(NurApi.byteArrayToHexString(tag.epc))
                 }
-            } catch (ex: Exception) {
-                Log.e("RfidRepositoryImpl", "RFID read error: ${ex.message}")
+                tagStorage.clear()
+                list
             }
+
+            for (epcString in epcBatch) {
+                // Filter 24 digit tags
+                if (epcString.length != 24) continue
+
+                // Apply EPC Prefix Filter if active
+                if (currentEpcFilter.isNotEmpty() && !epcString.startsWith(currentEpcFilter, ignoreCase = true) && !epcString.startsWith("C", ignoreCase = true)) {
+                    continue
+                }
+
+                // Filter duplicates in this session
+                if (!rfidDataCaptured.add(epcString.trim())) continue
+
+                if (readingEnabled) {
+                    _tagReadEvents.tryEmit(
+                        TagReadEvent(epcString, rfidDataCaptured.size)
+                    )
+                }
+            }
+        } catch (ex: Exception) {
+            Log.e("RfidRepositoryImpl", "RFID read error: ${ex.message}")
         }
     }
 

@@ -22,7 +22,11 @@ object NetworkModule {
         return HttpLoggingInterceptor { message ->
             Log.d("stockBotApi", message)
         }.apply {
-            level = HttpLoggingInterceptor.Level.BODY
+            level = if (com.technowave.trolley_robo.BuildConfig.DEBUG) {
+                HttpLoggingInterceptor.Level.BASIC
+            } else {
+                HttpLoggingInterceptor.Level.NONE
+            }
         }
     }
 

@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.technowave.trolley_robo.data.remote.model.RackStatusDto
+import com.technowave.trolley_robo.util.rememberDebouncedClick
 
 enum class RackFilter {
     ALL, TICK, CROSS
@@ -63,14 +64,10 @@ fun RackStatusScreen(
     }
 
     var selectedFilter by remember { mutableStateOf(RackFilter.ALL) }
-    var pendingNavigation by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val handleBack = rememberDebouncedClick { onBack() }
 
-    LaunchedEffect(pendingNavigation) {
-        if (pendingNavigation != null) {
-            kotlinx.coroutines.delay(400)
-            pendingNavigation?.invoke()
-            pendingNavigation = null
-        }
+    androidx.activity.compose.BackHandler {
+        handleBack()
     }
 
     val filteredData = remember(selectedFilter, uiState) {
@@ -90,12 +87,12 @@ fun RackStatusScreen(
             TopAppBar(
                 title = { Text("Rack Status", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = { pendingNavigation = onBack }) {
+                    IconButton(onClick = handleBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    IconButton(onClick = { settingsViewModel.toggleTheme() }) {
+                    IconButton(onClick = rememberDebouncedClick { settingsViewModel.toggleTheme() }) {
                         Icon(
                             imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
                             contentDescription = "Toggle Theme",
@@ -186,13 +183,6 @@ fun RackStatusScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            if (pendingNavigation != null) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                )
-            }
             if (!isTablet) {
                 // Filter Row
                 Row(

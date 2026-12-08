@@ -51,9 +51,9 @@ fun ScanScreen(
     settingsViewModel: com.technowave.trolley_robo.presentation.settings.SettingsViewModel = hiltViewModel()
 ) {
     val readerStatus by viewModel.readerStatus.collectAsState()
-    val tagReads by viewModel.tagReads.collectAsState()
-    val existingTagEpcs by viewModel.existingTagEpcs.collectAsState()
+    val newSessionTagsCount by viewModel.newSessionTagsCount.collectAsState()
     val departmentProgress by viewModel.departmentProgress.collectAsState()
+    val isSavingTags by viewModel.isSavingTags.collectAsState()
     val isDarkMode by settingsViewModel.isDarkMode.collectAsState()
     
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
@@ -63,40 +63,26 @@ fun ScanScreen(
     // For this implementation, I'll use a local state to manage the button toggle and count persistence
     var localIsScanning by remember { mutableStateOf(false) }
     var isStopping by remember { mutableStateOf(false) }
+    var isStartButtonHidden by remember { mutableStateOf(false) }
+    val isBusyStopping = isStopping || isSavingTags
     val scope = rememberCoroutineScope()
 
     // Filter tags that are NOT in the database already. Lock to 0 if not scanning.
-    val newTagsCount = if (localIsScanning) {
-        tagReads
-            .distinctBy { it.epc }
-            .count { it.epc !in existingTagEpcs }
-    } else {
-        0
-    }
+    val newTagsCount = if (localIsScanning) newSessionTagsCount else 0
 
-    var pendingNavigation by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showDepartmentBottomSheet by remember { mutableStateOf(false) }
     var showConnectReaderDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(pendingNavigation) {
-        pendingNavigation?.let { navAction ->
-            kotlinx.coroutines.delay(300)
-            navAction()
-            pendingNavigation = null
+    val handleBack = rememberDebouncedClick {
+        if (localIsScanning && !isBusyStopping) {
+            viewModel.stopReader()
+            viewModel.clearTagReads()
         }
+        onBack()
     }
 
-    val handleBack = {
-        // Prevent rapid double clicks
-        if (pendingNavigation == null) {
-            pendingNavigation = {
-                if (localIsScanning) {
-                    viewModel.stopReader()
-                    viewModel.clearTagReads()
-                }
-                onBack()
-            }
-        }
+    val handleRackStatusClick = rememberDebouncedClick {
+        onRackStatusClick()
     }
 
     androidx.activity.compose.BackHandler {
@@ -104,73 +90,92 @@ fun ScanScreen(
     }
 
     val StartStopButton = @Composable {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(contentAlignment = Alignment.Center) {
-                if (!isTablet && localIsScanning && !isStopping) {
-                    SensorArcAnimation()
-                }
-                
-                Button(
-                    onClick = rememberDebouncedClick {
-                        if (!isStopping) {
-                            if (localIsScanning) {
-                                scope.launch {
-                                    isStopping = true
-                                    viewModel.stopReader()
-                                    viewModel.saveCurrentTags()
-                                    viewModel.clearTagReads()
-                                    kotlinx.coroutines.delay(1200) // 1.2 second loader
-                                    localIsScanning = false
-                                    isStopping = false
+        Box(
+            modifier = Modifier.defaultMinSize(minHeight = if (isTablet) 132.dp else 112.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!isStartButtonHidden) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (!isTablet && localIsScanning && !isBusyStopping) {
+                            SensorArcAnimation()
+                        }
+                        
+                        Button(
+                            onClick = rememberDebouncedClick {
+                                if (!isBusyStopping && !isStartButtonHidden) {
+                                    if (localIsScanning) {
+                                        scope.launch {
+                                            isStopping = true
+                                            try {
+                                                val stopStartTime = android.os.SystemClock.elapsedRealtime()
+                                                viewModel.stopReader()
+                                                val saveJob = viewModel.saveCurrentTags(clearAfterSave = true)
+                                                saveJob.join()
+                                                val remainingLoaderMs = 1200L - (android.os.SystemClock.elapsedRealtime() - stopStartTime)
+                                                if (remainingLoaderMs > 0L) {
+                                                    kotlinx.coroutines.delay(remainingLoaderMs)
+                                                }
+                                                localIsScanning = false
+                                                isStopping = false
+                                                isStartButtonHidden = true
+                                                kotlinx.coroutines.delay(1800) // hide button until 3s total
+                                                isStartButtonHidden = false
+                                            } finally {
+                                                isStopping = false
+                                                isStartButtonHidden = false
+                                            }
+                                        }
+                                    } else {
+                                        if (!readerStatus.isConnected) {
+                                            showConnectReaderDialog = true
+                                        } else {
+                                            viewModel.clearTagReads()
+                                            viewModel.startReader()
+                                            localIsScanning = true
+                                        }
+                                    }
                                 }
+                            },
+                            modifier = Modifier.size(if (isTablet) 100.dp else 80.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isBusyStopping || localIsScanning) Color.Red else MaterialTheme.colorScheme.primary,
+                                disabledContainerColor = if (isBusyStopping) Color.Red.copy(alpha = 0.8f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                            ),
+                            shape = CircleShape,
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 8.dp),
+                            enabled = !isBusyStopping
+                        ) {
+                            if (isBusyStopping) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(48.dp),
+                                    color = Color.White,
+                                    strokeWidth = 4.dp
+                                )
                             } else {
-                                if (!readerStatus.isConnected) {
-                                    showConnectReaderDialog = true
-                                } else {
-                                    viewModel.clearTagReads()
-                                    viewModel.startReader()
-                                    localIsScanning = true
-                                }
+                                Icon(
+                                    imageVector = if (localIsScanning) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                    contentDescription = if (localIsScanning) "Stop" else "Start",
+                                    modifier = Modifier.size(48.dp),
+                                    tint = Color.White
+                                )
                             }
                         }
-                    },
-                    modifier = Modifier.size(if (isTablet) 100.dp else 80.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isStopping || localIsScanning) Color.Red else MaterialTheme.colorScheme.primary,
-                        disabledContainerColor = if (isStopping) Color.Red.copy(alpha = 0.8f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                    ),
-                    shape = CircleShape,
-                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 8.dp),
-                    enabled = !isStopping
-                ) {
-                    if (isStopping) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(48.dp),
-                            color = Color.White,
-                            strokeWidth = 4.dp
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (localIsScanning) Icons.Default.Stop else Icons.Default.PlayArrow,
-                            contentDescription = if (localIsScanning) "Stop" else "Start",
-                            modifier = Modifier.size(48.dp),
-                            tint = Color.White
-                        )
                     }
+                    
+                    Text(
+                        text = when {
+                            isBusyStopping -> "STOPPING"
+                            localIsScanning -> "STOP"
+                            else -> "START"
+                        },
+                        color = if (isBusyStopping || localIsScanning) Color.Red else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 8.dp),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
                 }
             }
-            
-            Text(
-                text = when {
-                    isStopping -> "STOPPING"
-                    localIsScanning -> "STOP"
-                    else -> "START"
-                },
-                color = if (isStopping || localIsScanning) Color.Red else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 8.dp),
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp
-            )
         }
     }
 
@@ -179,16 +184,16 @@ fun ScanScreen(
             TopAppBar(
                 title = { Text("Smart scan", color = MaterialTheme.colorScheme.onBackground) },
                 navigationIcon = {
-                    IconButton(onClick = rememberDebouncedClick { handleBack() }) {
+                    IconButton(onClick = handleBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground)
                     }
                 },
                 actions = {
-                    if (!isTablet && localIsScanning && !isStopping) {
+                    if (!isTablet && localIsScanning && !isBusyStopping) {
                         BlinkingScanningText()
                     }
                     if (!isTablet) {
-                        IconButton(onClick = { showDepartmentBottomSheet = true }) {
+                        IconButton(onClick = rememberDebouncedClick { showDepartmentBottomSheet = true }) {
                             Icon(Icons.Default.ListAlt, contentDescription = "Dept Status", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
@@ -218,8 +223,7 @@ fun ScanScreen(
                 ) {
                     ScanAreaContent(
                         localIsScanning = localIsScanning,
-                        isStopping = isStopping,
-                        pendingNavigation = pendingNavigation,
+                        isStopping = isBusyStopping,
                         newTagsCount = newTagsCount,
                         readerStatus = readerStatus,
                         StartStopButton = StartStopButton,
@@ -237,11 +241,7 @@ fun ScanScreen(
                 ) {
                     DepartmentProgressContent(
                         departmentProgress = departmentProgress,
-                        onRackStatusClick = {
-                            if (pendingNavigation == null) {
-                                pendingNavigation = onRackStatusClick
-                            }
-                        }
+                        onRackStatusClick = handleRackStatusClick
                     )
                 }
             }
@@ -255,8 +255,7 @@ fun ScanScreen(
             ) {
                 ScanAreaContent(
                     localIsScanning = localIsScanning,
-                    isStopping = isStopping,
-                    pendingNavigation = pendingNavigation,
+                    isStopping = isBusyStopping,
                     newTagsCount = newTagsCount,
                     readerStatus = readerStatus,
                     StartStopButton = StartStopButton,
@@ -274,11 +273,9 @@ fun ScanScreen(
                 Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxHeight(0.85f)) {
                     DepartmentProgressContent(
                         departmentProgress = departmentProgress,
-                        onRackStatusClick = {
+                        onRackStatusClick = rememberDebouncedClick {
                             showDepartmentBottomSheet = false
-                            if (pendingNavigation == null) {
-                                pendingNavigation = onRackStatusClick
-                            }
+                            onRackStatusClick()
                         }
                     )
                 }
@@ -295,49 +292,19 @@ fun ScanScreen(
 fun ScanAreaContent(
     localIsScanning: Boolean,
     isStopping: Boolean,
-    pendingNavigation: (() -> Unit)?,
     newTagsCount: Int,
     readerStatus: com.technowave.trolley_robo.domain.model.ReaderStatus,
     StartStopButton: @Composable () -> Unit,
     onShowDepartmentBottomSheet: () -> Unit
 ) {
-    if (pendingNavigation != null) {
-        LinearProgressIndicator(
-            modifier = Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-        )
-    }
-
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        val infiniteTransition = rememberInfiniteTransition(label = "dots")
-        val dotPhase by infiniteTransition.animateFloat(
-            initialValue = 0f, targetValue = 4f,
-            animationSpec = infiniteRepeatable(animation = tween(1200, easing = LinearEasing), repeatMode = RepeatMode.Restart),
-            label = "dot_phase"
-        )
-        val blinkAlpha by infiniteTransition.animateFloat(
-            initialValue = 0.2f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(animation = tween(600, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse),
-            label = "blink_alpha"
-        )
-        
         val isVisible = localIsScanning && !isStopping
         if (isVisible) {
-            val dotsCount = dotPhase.toInt().coerceIn(0, 3)
-            val dots = ".".repeat(dotsCount)
-            Text(
-                text = "Scanning$dots",
-                color = MaterialTheme.colorScheme.primary.copy(alpha = blinkAlpha),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
+            ScanningAnimatedLabel()
         } else {
             Text(
                 text = "Total Scanned", 
@@ -423,6 +390,31 @@ fun ScanAreaContent(
 }
 
 @Composable
+private fun ScanningAnimatedLabel() {
+    val infiniteTransition = rememberInfiniteTransition(label = "dots")
+    val dotPhase by infiniteTransition.animateFloat(
+        initialValue = 0f, targetValue = 4f,
+        animationSpec = infiniteRepeatable(animation = tween(1200, easing = LinearEasing), repeatMode = RepeatMode.Restart),
+        label = "dot_phase"
+    )
+    val blinkAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.2f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(animation = tween(600, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse),
+        label = "blink_alpha"
+    )
+    val dotsCount = dotPhase.toInt().coerceIn(0, 3)
+    val dots = ".".repeat(dotsCount)
+    Text(
+        text = "Scanning$dots",
+        color = MaterialTheme.colorScheme.primary.copy(alpha = blinkAlpha),
+        fontSize = 20.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 2.sp,
+        modifier = Modifier.padding(bottom = 8.dp)
+    )
+}
+
+@Composable
 fun DepartmentProgressContent(
     departmentProgress: List<com.technowave.trolley_robo.domain.model.DepartmentProgress>,
     onRackStatusClick: () -> Unit = {}
@@ -431,8 +423,8 @@ fun DepartmentProgressContent(
         modifier = Modifier
             .fillMaxWidth()
     ) {
-        val overallScanned = departmentProgress.sumOf { it.totalScanned }
-        val overallExpected = departmentProgress.sumOf { it.totalExpected }
+        val overallScanned = remember(departmentProgress) { departmentProgress.sumOf { it.totalScanned } }
+        val overallExpected = remember(departmentProgress) { departmentProgress.sumOf { it.totalExpected } }
         
         val overallStatusColor = when {
             overallScanned > overallExpected -> Color(0xFFD32F2F) // Professional Red
@@ -491,7 +483,10 @@ fun DepartmentProgressContent(
             androidx.compose.foundation.lazy.LazyColumn(
                 contentPadding = PaddingValues(vertical = 8.dp)
             ) {
-                items(departmentProgress.size) { index ->
+                items(
+                    count = departmentProgress.size,
+                    key = { index -> departmentProgress[index].department }
+                ) { index ->
                     val deptInfo = departmentProgress[index]
                     val progress = if (deptInfo.totalExpected > 0) {
                         (deptInfo.totalScanned.toFloat() / deptInfo.totalExpected.toFloat()).coerceIn(0f, 1f)

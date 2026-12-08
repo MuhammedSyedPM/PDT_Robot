@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.technowave.trolley_robo.presentation.rfid.RfidViewModel
+import com.technowave.trolley_robo.util.rememberDebouncedClick
 
 data class RackMaster(val rakId: String, val rfid: String, val location: String)
 
@@ -93,15 +94,11 @@ fun ToBeUploadedScreen(
     val foundCount = remember(filteredData, epcSet) {
         filteredData.count { epcSet.contains(it.rfid) }
     }
-    
-    var pendingNavigation by remember { mutableStateOf<(() -> Unit)?>(null) }
-    
-    LaunchedEffect(pendingNavigation) {
-        if (pendingNavigation != null) {
-            kotlinx.coroutines.delay(400)
-            pendingNavigation?.invoke()
-            pendingNavigation = null
-        }
+
+    val handleBack = rememberDebouncedClick { onBack() }
+
+    androidx.activity.compose.BackHandler {
+        handleBack()
     }
     
     Scaffold(
@@ -118,12 +115,12 @@ fun ToBeUploadedScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = { pendingNavigation = onBack }) {
+                    IconButton(onClick = handleBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    IconButton(onClick = { settingsViewModel.toggleTheme() }) {
+                    IconButton(onClick = rememberDebouncedClick { settingsViewModel.toggleTheme() }) {
                         Icon(
                             imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
                             contentDescription = "Toggle Theme",
@@ -145,14 +142,6 @@ fun ToBeUploadedScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            if (pendingNavigation != null) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                )
-            }
-            
             val horizontalPadding = if (isTablet) 64.dp else 16.dp
             
             // Search and Dropdown Filter Row

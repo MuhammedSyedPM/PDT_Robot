@@ -4,13 +4,14 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class Beeper {
     private var toneGenerator: ToneGenerator? = null
-    private val scope = CoroutineScope(Dispatchers.Default + Job())
+    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private var lastBeepTime = 0L
 
     init {
@@ -51,6 +52,7 @@ class Beeper {
 
     fun release() {
         try {
+            scope.cancel()
             toneGenerator?.release()
             toneGenerator = null
         } catch (e: Exception) {

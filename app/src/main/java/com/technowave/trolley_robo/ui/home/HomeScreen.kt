@@ -23,11 +23,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.foundation.Image
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.draw.blur
-import com.technowave.trolley_robo.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,67 +86,18 @@ fun HomeScreen(
 
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "alpha"
-    )
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "scale"
-    )
-
-    var pendingNavigation by remember { mutableStateOf<(() -> Unit)?>(null) }
-    LaunchedEffect(pendingNavigation) {
-        pendingNavigation?.let { navAction ->
-            delay(300) // Show progress for a short time to improve UX
-            navAction()
-            pendingNavigation = null
-        }
-    }
-
-    BackHandler {
+    val handleBackPress = rememberDebouncedClick {
         showExitDialog = true
     }
 
+    BackHandler {
+        handleBackPress()
+    }
+
     Scaffold(
-        containerColor = Color.Transparent // Clean Groww-style background
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Box(modifier = Modifier.fillMaxSize()) {
-            // Background Image with Blur and Overlay
-            Image(
-                painter = painterResource(id = R.drawable.splsh_image),
-                contentDescription = "Background",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .blur(radius = 32.dp)
-            )
-            // Overlay to ensure text readability
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background.copy(alpha = if (isDarkMode) 0.8f else 0.95f))
-            )
-            
-            if (pendingNavigation != null) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                )
-            }
-            
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -277,12 +223,7 @@ fun HomeScreen(
                         // Animated Status Dot with Glow Effect
                         Box(contentAlignment = Alignment.Center) {
                             if (isConnected) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(12.dp)
-                                        .graphicsLayer(scaleX = pulseScale, scaleY = pulseScale, alpha = pulseAlpha)
-                                        .background(com.technowave.trolley_robo.ui.theme.GrowwGreen.copy(alpha = 0.5f), CircleShape)
-                                )
+                                PulsingConnectionDot()
                             }
                             Box(
                                 modifier = Modifier
@@ -395,7 +336,7 @@ fun HomeScreen(
                             subtitle = "Start Inventory",
                             icon = Icons.Default.Sensors,
                             color = MaterialTheme.colorScheme.primary,
-                            onClick = { pendingNavigation = onScanClick }
+                            onClick = onScanClick
                         )
                         ActionCard(
                             modifier = Modifier.weight(1f),
@@ -403,7 +344,7 @@ fun HomeScreen(
                             subtitle = if (totalScannedCount > 0) "Sync Required" else "Everything Synced",
                             icon = Icons.Default.CloudUpload,
                             color = if (totalScannedCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                            onClick = { pendingNavigation = { if (totalScannedCount > 0) viewModel.uploadTags() } },
+                            onClick = { if (totalScannedCount > 0 && !isUploading) viewModel.uploadTags() },
                             badgeCount = totalScannedCount
                         )
                         ActionCard(
@@ -412,7 +353,7 @@ fun HomeScreen(
                             subtitle = "Download Racks",
                             icon = Icons.Default.CloudDownload,
                             color = MaterialTheme.colorScheme.primary,
-                            onClick = { pendingNavigation = onDownloadRackClick }
+                            onClick = onDownloadRackClick
                         )
                         ActionCard(
                             modifier = Modifier.weight(1f),
@@ -420,7 +361,7 @@ fun HomeScreen(
                             subtitle = "Wipe Database",
                             icon = Icons.Default.DeleteForever,
                             color = MaterialTheme.colorScheme.error,
-                            onClick = { pendingNavigation = { showClearDialog = true } }
+                            onClick = { showClearDialog = true }
                         )
                         ActionCard(
                             modifier = Modifier.weight(1f),
@@ -428,7 +369,7 @@ fun HomeScreen(
                             subtitle = "Summary",
                             icon = Icons.Default.Assessment,
                             color = MaterialTheme.colorScheme.primary,
-                            onClick = { pendingNavigation = { showReportDialog = true } }
+                            onClick = { showReportDialog = true }
                         )
                         ActionCard(
                             modifier = Modifier.weight(1f),
@@ -437,19 +378,17 @@ fun HomeScreen(
                             icon = Icons.Default.Settings,
                             color = MaterialTheme.colorScheme.primary,
                             onClick = {
-                                pendingNavigation = {
-                                    val hwType = viewModel.getCurrentHardwareType()
-                                    if (hwType == "NORDIC") {
-                                        if (context is android.app.Activity) {
-                                            viewModel.launchPowerSettings(context)
-                                        }
-                                    } else if (hwType == "IMPINJ") {
-                                        showImpinjConfigDialog = true
-                                    } else if (hwType == "ZEBRA FIXED") {
-                                        showZebraFixedConfigDialog = true
-                                    } else {
-                                        showPowerDialog = true
+                                val hwType = viewModel.getCurrentHardwareType()
+                                if (hwType == "NORDIC") {
+                                    if (context is android.app.Activity) {
+                                        viewModel.launchPowerSettings(context)
                                     }
+                                } else if (hwType == "IMPINJ") {
+                                    showImpinjConfigDialog = true
+                                } else if (hwType == "ZEBRA FIXED") {
+                                    showZebraFixedConfigDialog = true
+                                } else {
+                                    showPowerDialog = true
                                 }
                             }
                         )
@@ -459,7 +398,7 @@ fun HomeScreen(
                             subtitle = "Close Session",
                             icon = Icons.Default.ExitToApp,
                             color = MaterialTheme.colorScheme.primary,
-                            onClick = { pendingNavigation = { showExitDialog = true } }
+                            onClick = { showExitDialog = true }
                         )
                     }
                 } else {
@@ -473,7 +412,7 @@ fun HomeScreen(
                             subtitle = "Start Inventory",
                             icon = Icons.Default.Sensors,
                             color = MaterialTheme.colorScheme.primary,
-                            onClick = { pendingNavigation = onScanClick }
+                            onClick = onScanClick
                         )
                         ActionCard(
                             modifier = Modifier.weight(1f),
@@ -481,7 +420,7 @@ fun HomeScreen(
                             subtitle = if (totalScannedCount > 0) "Sync Required" else "Everything Synced",
                             icon = Icons.Default.CloudUpload,
                             color = if (totalScannedCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                            onClick = { pendingNavigation = { if (totalScannedCount > 0) viewModel.uploadTags() } },
+                            onClick = { if (totalScannedCount > 0 && !isUploading) viewModel.uploadTags() },
                             badgeCount = totalScannedCount
                         )
                     }
@@ -495,7 +434,7 @@ fun HomeScreen(
                             subtitle = "Download Racks",
                             icon = Icons.Default.CloudDownload,
                             color = MaterialTheme.colorScheme.primary,
-                            onClick = { pendingNavigation = onDownloadRackClick }
+                            onClick = onDownloadRackClick
                         )
                         ActionCard(
                             modifier = Modifier.weight(1f),
@@ -503,7 +442,7 @@ fun HomeScreen(
                             subtitle = "Wipe Database",
                             icon = Icons.Default.DeleteForever,
                             color = MaterialTheme.colorScheme.error,
-                            onClick = { pendingNavigation = { showClearDialog = true } }
+                            onClick = { showClearDialog = true }
                         )
                     }
                     Row(
@@ -516,7 +455,7 @@ fun HomeScreen(
                             subtitle = "Summary",
                             icon = Icons.Default.Assessment,
                             color = MaterialTheme.colorScheme.primary,
-                            onClick = { pendingNavigation = { showReportDialog = true } }
+                            onClick = { showReportDialog = true }
                         )
                         ActionCard(
                             modifier = Modifier.weight(1f),
@@ -525,19 +464,17 @@ fun HomeScreen(
                             icon = Icons.Default.Settings,
                             color = MaterialTheme.colorScheme.primary,
                             onClick = {
-                                pendingNavigation = {
-                                    val hwType = viewModel.getCurrentHardwareType()
-                                    if (hwType == "NORDIC") {
-                                        if (context is android.app.Activity) {
-                                            viewModel.launchPowerSettings(context)
-                                        }
-                                    } else if (hwType == "IMPINJ") {
-                                        showImpinjConfigDialog = true
-                                    } else if (hwType == "ZEBRA FIXED") {
-                                        showZebraFixedConfigDialog = true
-                                    } else {
-                                        showPowerDialog = true
+                                val hwType = viewModel.getCurrentHardwareType()
+                                if (hwType == "NORDIC") {
+                                    if (context is android.app.Activity) {
+                                        viewModel.launchPowerSettings(context)
                                     }
+                                } else if (hwType == "IMPINJ") {
+                                    showImpinjConfigDialog = true
+                                } else if (hwType == "ZEBRA FIXED") {
+                                    showZebraFixedConfigDialog = true
+                                } else {
+                                    showPowerDialog = true
                                 }
                             }
                         )
@@ -552,7 +489,7 @@ fun HomeScreen(
                             subtitle = "Close Session",
                             icon = Icons.Default.ExitToApp,
                             color = MaterialTheme.colorScheme.primary,
-                            onClick = { pendingNavigation = { showExitDialog = true } }
+                            onClick = { showExitDialog = true }
                         )
                         Spacer(modifier = Modifier.weight(1f))
                     }
@@ -631,7 +568,7 @@ if (showUploadResultDialog) {
             title = { Text("Clear Data") },
             text = { Text("Do you want to clear all scanned tags?") },
             confirmButton = {
-                TextButton(onClick = { 
+                TextButton(onClick = rememberDebouncedClick { 
                     viewModel.clearAllTags()
                     showClearDialog = false 
                 }) {
@@ -657,14 +594,14 @@ if (showUploadResultDialog) {
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = { 
+                    TextButton(onClick = rememberDebouncedClick { 
                         showExitDialog = false
                         onLogout()
                     }) {
                         Text("LOGOUT", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    TextButton(onClick = { 
+                    TextButton(onClick = rememberDebouncedClick { 
                         showExitDialog = false
                         viewModel.dispose()
                         if (context is android.app.Activity) {
@@ -766,7 +703,7 @@ if (showUploadResultDialog) {
                 }
             },
             confirmButton = {
-                Button(onClick = { 
+                Button(onClick = rememberDebouncedClick { 
                     val p = selectedPower.toIntOrNull() ?: currentPower
                     val clamped = p.coerceIn(1, maxPower)
                     viewModel.setPowerLevel(clamped)
@@ -1160,7 +1097,7 @@ fun ImpinjConfigDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { 
+            Button(onClick = rememberDebouncedClick { 
                 config.readerAddress = ipAddress
                 viewModel.saveImpinjConfig(config)
                 onConnect(ipAddress) 
@@ -1199,7 +1136,7 @@ fun ZebraFixedConfigDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConnect(ipAddress) }) {
+            Button(onClick = rememberDebouncedClick { onConnect(ipAddress) }) {
                 Text("CONNECT")
             }
         },
@@ -1330,7 +1267,7 @@ fun ReportOptionCard(
             .clickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
-                onClick = onClick
+                onClick = rememberDebouncedClick { onClick() }
             ),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
@@ -1364,4 +1301,37 @@ fun ReportOptionCard(
             )
         }
     }
+}
+
+@Composable
+private fun PulsingConnectionDot() {
+    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.4f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "alpha"
+    )
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "scale"
+    )
+    Box(
+        modifier = Modifier
+            .size(12.dp)
+            .graphicsLayer {
+                scaleX = pulseScale
+                scaleY = pulseScale
+                alpha = pulseAlpha
+            }
+            .background(com.technowave.trolley_robo.ui.theme.GrowwGreen.copy(alpha = 0.5f), CircleShape)
+    )
 }

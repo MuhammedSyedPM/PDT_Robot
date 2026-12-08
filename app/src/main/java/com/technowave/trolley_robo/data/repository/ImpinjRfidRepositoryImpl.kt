@@ -61,23 +61,25 @@ class ImpinjRfidRepositoryImpl @Inject constructor(
     private val _readerStatus = MutableStateFlow(ReaderStatus("Disconnected", 0, false))
     override val readerStatus: StateFlow<ReaderStatus> = _readerStatus.asStateFlow()
 
-    private val _tagReadEvents = MutableSharedFlow<TagReadEvent>(extraBufferCapacity = 64)
+    private val _tagReadEvents = MutableSharedFlow<TagReadEvent>(extraBufferCapacity = 4096)
     override val tagReadEvents: Flow<TagReadEvent> = _tagReadEvents.asSharedFlow()
 
     private val _barcodeEvents = MutableSharedFlow<BarcodeEvent>(extraBufferCapacity = 16)
     override val barcodeEvents: Flow<BarcodeEvent> = _barcodeEvents.asSharedFlow()
 
     private var reader: ImpinjReader? = null
+    @Volatile
     private var isConnected = false
+    @Volatile
     private var readerStarted = false
     private var isReadingEnabled = true
     
-    private val inventoryList = mutableSetOf<String>()
+    private val inventoryList = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var epcFilter: String = ""
 
     private var targetEpc: String = ""
     private var _isTracing = false
-    private val _traceData = MutableSharedFlow<TracedTagInfo>(extraBufferCapacity = 16)
+    private val _traceData = MutableSharedFlow<TracedTagInfo>(extraBufferCapacity = 64)
 
     override fun connectToReader(scannerSpec: String) {
         val ipAddress = scannerSpec.ifBlank { currentConfig.readerAddress.ifBlank { getSavedScannerSpec() } }
@@ -139,9 +141,8 @@ class ImpinjRfidRepositoryImpl @Inject constructor(
                             }
                             
                             if (isReadingEnabled && !_isTracing) {
-                                val isNew = inventoryList.add(epcStr)
-                                scope.launch {
-                                    _tagReadEvents.emit(TagReadEvent(epcStr, inventoryList.size))
+                                if (inventoryList.add(epcStr)) {
+                                    _tagReadEvents.tryEmit(TagReadEvent(epcStr, inventoryList.size))
                                 }
                             } else if (_isTracing && epcStr.equals(targetEpc, ignoreCase = true)) {
                                 val rssi = tag.peakRssiInDbm
@@ -150,9 +151,7 @@ class ImpinjRfidRepositoryImpl @Inject constructor(
                                 if (percent < 0) percent = 0
                                 if (percent > 100) percent = 100
                                 
-                                scope.launch {
-                                    _traceData.emit(TracedTagInfo(epcStr, percent))
-                                }
+                                _traceData.tryEmit(TracedTagInfo(epcStr, percent))
                             }
                         }
                     }
@@ -197,11 +196,13 @@ class ImpinjRfidRepositoryImpl @Inject constructor(
 
     override fun stopReader() {
         if (!readerStarted) return
-        try {
-            reader?.stop()
-            readerStarted = false
-        } catch (e: Exception) {
-            e.printStackTrace()
+        readerStarted = false
+        scope.launch {
+            try {
+                reader?.stop()
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
     }
 

@@ -30,7 +30,7 @@ class ZebraRfidRepositoryImpl @Inject constructor(
     private val _readerStatus = MutableStateFlow(ReaderStatus("Disconnected", Color.RED, false))
     override val readerStatus: StateFlow<ReaderStatus> = _readerStatus.asStateFlow()
 
-    private val _tagReadEvents = MutableSharedFlow<TagReadEvent>(extraBufferCapacity = 64)
+    private val _tagReadEvents = MutableSharedFlow<TagReadEvent>(extraBufferCapacity = 4096)
     override val tagReadEvents: SharedFlow<TagReadEvent> = _tagReadEvents.asSharedFlow()
 
     private val _barcodeEvents = MutableSharedFlow<BarcodeEvent>(extraBufferCapacity = 16)
@@ -44,6 +44,7 @@ class ZebraRfidRepositoryImpl @Inject constructor(
     private var reader: RFIDReader? = null
     private var antennaInfo: AntennaInfo? = null
     private var tagsCount = 0
+    private val seenEpcs = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var isInventoryRunning = false
     private var isConnected = false
     private var readingEnabled = true
@@ -278,6 +279,7 @@ class ZebraRfidRepositoryImpl @Inject constructor(
                     } catch (_: Exception) {}
 
                     tagsCount = 0
+                    seenEpcs.clear()
                     try {
                         r.Actions.purgeTags()
                     } catch (e: Exception) {
@@ -499,7 +501,6 @@ class ZebraRfidRepositoryImpl @Inject constructor(
         tags.forEach { tag ->
             val epc = tag.tagID
             if (isTracing) {
-                Log.d("ZebraRepo search", "Tag Read: $epc (Antenna: ${tag.antennaID}, RSSI: ${tag.peakRSSI})")
                 if(epc.trim()==currentTracingEpc?.trim()) {
                     isFound=true
                     lastTraceTime = System.currentTimeMillis()
@@ -514,12 +515,13 @@ class ZebraRfidRepositoryImpl @Inject constructor(
                 }
 
             } else {
-                Log.d("ZebraRepo", "Tag Read: $epc (Antenna: ${tag.antennaID}, RSSI: ${tag.peakRSSI})")
                 // Only process 24-digit RFID tags that match the filter (if any)
                 if (epc.length == 24) {
                     if (currentEpcFilter.isEmpty() || epc.startsWith(currentEpcFilter, ignoreCase = true) || epc.startsWith("C", ignoreCase = true)) {
-                        tagsCount++
-                        _tagReadEvents.tryEmit(TagReadEvent(epc, tagsCount))
+                        if (seenEpcs.add(epc)) {
+                            tagsCount = seenEpcs.size
+                            _tagReadEvents.tryEmit(TagReadEvent(epc, tagsCount))
+                        }
                     }
                 }
             }

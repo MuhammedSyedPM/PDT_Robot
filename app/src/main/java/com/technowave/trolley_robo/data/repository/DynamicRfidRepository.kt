@@ -28,7 +28,7 @@ class DynamicRfidRepository @Inject constructor(
     private val impinjRepo: ImpinjRfidRepositoryImpl
 ) : RfidRepository {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val prefs = context.getSharedPreferences("hardware_prefs", Context.MODE_PRIVATE)
 
     private val _currentType = MutableStateFlow(
@@ -57,14 +57,14 @@ class DynamicRfidRepository @Inject constructor(
         .flatMapLatest { type ->
             getRepoForType(type).tagReadEvents
         }
-        .shareIn(scope, SharingStarted.Eagerly, 64)
+        .shareIn(scope, SharingStarted.Eagerly, replay = 0)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override val barcodeEvents: SharedFlow<BarcodeEvent> = _currentType
         .flatMapLatest { type ->
             getRepoForType(type).barcodeEvents
         }
-        .shareIn(scope, SharingStarted.Eagerly, 16)
+        .shareIn(scope, SharingStarted.Eagerly, replay = 0)
 
     private fun getRepoForType(type: String): RfidRepository {
         return when (type.uppercase()) {
