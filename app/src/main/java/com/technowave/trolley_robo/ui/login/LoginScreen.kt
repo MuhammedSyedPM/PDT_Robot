@@ -206,7 +206,7 @@ fun LoginScreen(
             contentAlignment = Alignment.TopEnd
         ) {
             Text(
-                text = "V.2.1",
+                text = "V.2.2",
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp
