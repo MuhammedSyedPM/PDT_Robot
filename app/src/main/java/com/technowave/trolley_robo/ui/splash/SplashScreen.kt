@@ -70,7 +70,7 @@ fun SplashScreen(
     )
 
     LaunchedEffect(key1 = true) {
-        Toast.makeText(context, "hello", Toast.LENGTH_SHORT).show()
+      //  Toast.makeText(context, "hello", Toast.LENGTH_SHORT).show()
         delay(300) // Small initial pause
         startAnimation = true
         delay(3200) // 3.5 total seconds
